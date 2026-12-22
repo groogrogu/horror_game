@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Super Deep Seek</title>
+<meta name="claude:search" content="A 3D survival horror game in the browser with a retro PS1 look and a third-person camera, similar to Minecraft survival. By day the player chops trees, digs for stone, hunts animals, searches cars and tents, and crafts tools, swords and a bed from an inventory grid. At night a ghost hunts them, and they use a flashlight, a campfire, a cabin or sleep. Has a tutorial, saving, settings and optional jumpscares. Plays with mouse and keyboard or touch.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jacquard+12&family=VT323&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="view" aria-label="Game view"></canvas>
+
+  <section id="hud" hidden>
+    <div id="top">
+      <p id="clock">Day 1, 8:00 AM</p>
+      <div class="bar" id="b-health"><span>Health</span><i><b></b></i></div>
+      <div class="bar" id="b-run"><span>Stamina</span><i><b></b></i></div>
+      <div class="bar" id="b-bat"><span>Battery</span><i><b></b></i></div>
+      <div class="bar" id="b-fire"><span>Campfire</span><i><b></b></i></div>
+      <div class="bar" id="b-candle"><span>Candle</span><i><b></b></i></div>
+    </div>
+    <canvas id="map" width="80" height="80" aria-label="Map"></canvas>
+    <p id="hint" role="status"></p>
+    <p id="lesson" role="status" hidden></p>
+    <div id="act" hidden><b></b></div>
+    <p id="prompt"></p>
+    <div id="hotbar"></div>
+    <button id="pauseBtn" type="button">Pause</button>
+  </section>
+
+  <section id="touch" hidden>
+    <div id="stick"><b></b></div>
+    <button type="button" id="t-jump">Jump</button>
+    <button type="button" id="t-bag">Bag</button>
+    <button type="button" id="t-light">Light</button>
+    <button type="button" id="t-run">Run</button>
+    <button type="button" id="t-use">Use</button>
+    <button type="button" id="t-hit">Hit</button>
+  </section>
+
+  <section id="bag" hidden>
+    <div id="bagbox">
+      <header><h2 id="bagtitle">Inventory</h2><button type="button" id="bagclose">Close</button></header>
+      <div id="craft">
+        <div id="grid"></div><span id="arrow" aria-hidden="true"></span><button type="button" class="slot" id="result"></button>
+        <p id="bagnote" role="status"></p>
+      </div>
+      <div id="recipes"></div>
+      <div id="main"></div>
+      <div id="bar"></div>
+    </div>
+  </section>
+  <div id="cursor" hidden></div>
+  <div id="fade"></div>
+
+  <canvas id="scare" width="96" height="96" hidden></canvas>
+
+  <section id="menu">
+    <div id="panel">
+      <h1 id="title">Super Deep Seek</h1>
+      <p id="text">Gather by day. At night, she seeks.</p>
+      <p id="note" role="status"></p>
+      <div id="settings" hidden>
+        <fieldset>
+          <legend>Audio</legend>
+          <label for="vol">Main volume <input id="vol" type="range" min="0" max="100" value="70"></label>
+          <label for="amb">Wind and drone <input id="amb" type="range" min="0" max="100" value="100"></label>
+          <label for="sfx">Effects <input id="sfx" type="range" min="0" max="100" value="100"></label>
+          <label for="jump">Jumpscares <input id="jump" type="checkbox" checked></label>
+        </fieldset>
+        <fieldset>
+          <legend>Controls</legend>
+          <label for="look">Look speed <input id="look" type="range" min="20" max="250" value="100"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Graphics</legend>
+          <label for="res">Picture <select id="res"><option value="180">Very chunky</option><option value="260" selected>Classic PS1</option><option value="440">Sharper</option></select></label>
+          <label for="bright">Brightness <input id="bright" type="range" min="70" max="190" value="110"></label>
+          <label for="grain">Film grain <input id="grain" type="checkbox" checked></label>
+          <label for="wobble">Wobbly corners <input id="wobble" type="checkbox" checked></label>
+        </fieldset>
+      </div>
+      <dl id="keys" hidden>
+        <div><dt>WASD</dt><dd>Walk, with Shift to run</dd></div>
+        <div><dt>Space</dt><dd>Jump</dd></div>
+        <div><dt>Mouse or arrows</dt><dd>Look around</dd></div>
+        <div><dt>Left click</dt><dd>Hit, chop, dig (or X)</dd></div>
+        <div><dt>Right click</dt><dd>Use, place, eat (or R)</dd></div>
+        <div><dt>E</dt><dd>Inventory and crafting</dd></div>
+        <div><dt>1 to 9, wheel</dt><dd>Choose what you hold</dd></div>
+        <div><dt>F and Q</dt><dd>Flashlight, quick eat</dd></div>
+      </dl>
+      <div id="buttons"><button type="button" disabled>Loading…</button></div>
+    </div>
+  </section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/world.js"></script>
+<script src="js/items.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
