@@ -53,6 +53,7 @@
     let items = [], animals = [], digging = null, placed = [], piles = [], falling = [], stumps = [], looted = new Set(), act = null;
     let fear = 0, hurtFx = 0, clock = 0, hintT = 0, stepT = 0, heartT = 0, walkT = 0, eventT = 20, flameT = 0, scareT = 0, knockT = 0, baaT = 6, prompt = '', peeked = false;
     let hitting = false, swing = 0, struck = false, moving = false, running = false, bagOpen = false, sleepT = 0, wakeUp = false, watched = false, lookedAround = 0, jumped = false;
+    let found = new Set(), side = {}, rested = false, deaths = 0, fireKept = false, adaNext = false;      // quests
     let tut = -1, tutN = 0;               // tutorial step, or -1 in a real game
 
     const isNight = () => t >= DAY;
@@ -88,7 +89,8 @@
     $('stage').addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('wheel', e => { if (mode === 'play' && !bagOpen) select((sel + (e.deltaY > 0 ? 1 : 8)) % 9); }, { passive: true });
     addEventListener('keydown', e => {
-      if (mode !== 'play') { if (back && !e.repeat && (e.code === 'Escape' || e.code === 'KeyP')) back(); return; }
+      if (mode === 'scene') { if (!e.repeat) { if (e.code === 'Escape') skipScene(); else if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); nextShot(); } } return; }
+      if (mode !== 'play') { if (back && !e.repeat && (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'KeyJ' && back === play)) back(); return; }
       if (e.ctrlKey || e.metaKey) return;
       if (bagOpen) { if (!e.repeat && (e.code === 'KeyE' || e.code === 'Escape')) { e.preventDefault(); closeBag(); } return; }
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -97,8 +99,10 @@
       if (e.code === 'KeyX') hitting = true;
       if (/^Digit[1-9]$/.test(e.code)) select(e.code[5] - 1);
       if (e.code === 'KeyF') toggleLight();
+      if (e.code === 'KeyM') toggleMap();
       if (e.code === 'KeyR') use();
       if (e.code === 'KeyE') openBag(2);
+      if (e.code === 'KeyJ' && tut < 0) { mode = 'pause'; Sound.pause(); journal(play); }
       if (e.code === 'KeyQ') quickEat();
       if (e.code === 'KeyP' || e.code === 'Escape') pause();
     });
@@ -127,9 +131,9 @@
     // ---------- menus ----------
     let back = null;                      // what Esc does in the menu that is open
     function menu(title, text, buttons, show = '') {
-      closeBag(true); release(); letGo();
+      closeBag(true); release(); letGo(); toggleMap(false); $('film').hidden = true;
       $('title').textContent = title; $('text').textContent = text; $('note').textContent = ''; back = null;
-      $('settings').hidden = show !== 'settings'; $('keys').hidden = show !== 'keys' || touchy;
+      $('settings').hidden = show !== 'settings'; $('awards').hidden = show !== 'awards'; $('keys').hidden = show !== 'keys' || touchy;
       $('buttons').replaceChildren(...buttons.map(([label, fn], i) => {
         const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = i ? '' : 'main'; b.onclick = fn; return b;
       }));
@@ -159,7 +163,7 @@
         apply();
       }
     }
-    function settings(from) { menu('Settings', 'Changes are kept for next time.', [['Back', from]], 'settings'); back = from; }
+    function settings(from) { menu('Settings', 'Changes are kept for next time.', [['Back', from], ['Achievements', () => awards(() => settings(from))]], 'settings'); back = from; }
 
     // ---------- saving ----------
     function clockText(s) {
@@ -167,8 +171,8 @@
       return `${H % 12 || 12}:${String(m).padStart(2, '0')} ${H < 12 ? 'AM' : 'PM'}`;
     }
     const snapshot = () => ({
-      v: 2, day, survived, ended, t, fuel, candle, battery, stamina, health, gotAxe, home, sel, slots: Bag.slots, looted: [...looted], P: { ...P }, yaw: cam.yaw,
-      cut: W.trees.flatMap((x, i) => x.cut ? [[i, x.cutDay]] : []), placed: placed.map(({ kind, x, z, a, inside }) => ({ kind, x, z, a, inside })),
+      v: 2, day, survived, ended, t, fuel, candle, battery, stamina, health, gotAxe, home, found: [...found], side, rested, deaths, fireKept, sel, slots: Bag.slots, looted: [...looted], P: { ...P }, yaw: cam.yaw,
+      cut: W.trees.flatMap((x, i) => x.cut ? [[i, x.cutDay]] : []), placed: placed.map(({ kind, x, z, a, inside, slots }) => ({ kind, x, z, a, inside, slots })),
       piles: piles.map(({ x, z, slots }) => ({ x, z, slots })), animals: animals.filter(s => !s.dead).map(s => [s.kind, s.x, s.z]), land: [...land.cells].map(([k, c]) => [...k.split(',').map(Number), c.b, c.s]),
     });
     function readSave() {
@@ -188,13 +192,145 @@
       const list = x => Array.isArray(x) ? x : [], ok = o => o && Number.isFinite(o.x) && Number.isFinite(o.z);
       reset(); ({ day, fuel, candle, battery, stamina } = d); survived = d.survived | 0; ended = !!d.ended; t = clamp(d.t, 0, CYCLE - 1); health = clamp(d.health, 1, 100); gotAxe = !!d.gotAxe; rules = RULES(day);
       Object.assign(P, { x: d.P.x, z: d.P.z, y: Number.isFinite(d.P.y) ? d.P.y : 0, vy: 0, a: d.P.a || 0, inside: !!d.P.inside }); cam.yaw = d.yaw || 0; sel = clamp(d.sel | 0, 0, 8);
+      found = new Set(list(d.found).filter(isPart)); rested = !!d.rested; deaths = d.deaths | 0; fireKept = !!d.fireKept; for (const id in SIDE_QUESTS) side[id] = clamp(d.side?.[id] | 0, 0, SIDE_QUESTS[id].goal);
       Bag.load(d.slots); looted = new Set(list(d.looted)); home = ok(d.home) ? d.home : null;
       for (const [i, on] of list(d.cut)) { const x = W.trees[i]; if (x?.block) { x.cut = x.gone = x.block.off = true; x.cutDay = on; x.stump = W.stumpAt(x); } }
-      list(d.placed).filter(o => ok(o) && ITEMS[o.kind]?.place).forEach(o => put(o.kind, o.x, o.z, o.a || 0, !!o.inside));
+      list(d.placed).filter(o => ok(o) && ITEMS[o.kind]?.place).forEach(o => put(o.kind, o.x, o.z, o.a || 0, !!o.inside, o.slots));
       list(d.piles).filter(ok).forEach(o => addPile(o.x, o.z, list(o.slots)));
       if (d.animals) { clearAnimals(); list(d.animals).slice(0, 40).forEach(([k, x, z]) => { if (Object.hasOwn(ANIMALS, k)) addAnimal(k, +x || 9, +z || 9); }); }
-      for (const [x, z, b, stack] of list(d.land)) if ([x, z, b].every(Number.isInteger) && Math.abs(x) <= HALF && Math.abs(z) <= HALF) land.set(x, z, { b: clamp(b, -land.MAX_DEPTH, 0), s: list(stack).filter(k => k === 'dirt' || k === 'stone').slice(0, 12) });
+      for (const [x, z, b, stack] of list(d.land)) if ([x, z, b].every(Number.isInteger) && Math.abs(x) <= HALF && Math.abs(z) <= HALF) land.set(x, z, { b: clamp(b, -land.MAX_DEPTH, 0), s: list(stack).filter(k => Object.hasOwn(ITEMS, k) && ITEMS[k].block).slice(0, 12) });
       G.t = isNight() ? 6 : 99; hint(`Day ${day}, ${clockText(t)}. Welcome back.`, 4); play();
+    }
+
+    // ---------- achievements ----------
+    // They belong to the player, not to one saved game, so starting over keeps them.
+    let earned = new Set(); try { const list = JSON.parse(store.get('achievements')); if (Array.isArray(list)) earned = new Set(list.filter(id => Object.hasOwn(ACHIEVEMENTS, id))); } catch {}
+    const has = id => Bag.count(id) > 0;
+    const CHECKS = {                      // looked at while you play
+      wood: () => has('wood'), table: () => has('table'), pick: () => has('pick') || has('pick2'), stone: () => has('stone'), better: () => has('pick2') || has('axe2') || has('sword2'),
+      sword: () => has('sword') || has('sword2'), wool: () => has('wool'), cook: () => has('cooked'), chest: () => has('chest'),
+      deep: () => !P.inside && land.height(P.x, P.z) <= -land.MAX_DEPTH, knock: () => P.inside && G.state === 'wait', night1: () => survived >= 1, night5: () => survived >= GOAL,
+    };
+    function checkAwards() { for (const id in CHECKS) if (!earned.has(id) && CHECKS[id]()) earn(id); }
+    const TOAST_SECONDS = 6, toasts = []; let toasting = false;
+    function earn(id) {
+      if (tut >= 0 || earned.has(id)) return;
+      earned.add(id); store.set('achievements', JSON.stringify([...earned])); toast(ACHIEVEMENTS[id].icon, 'Achievement get!', ACHIEVEMENTS[id].name);
+    }
+    function toast(...t) { toasts.push(t); if (!toasting) nextToast(); }
+    function awardCard(el, icon, top, bottom) {
+      const i = new Image(), a = document.createElement(el.id === 'toast' ? 'span' : 'strong'), b = document.createElement(el.id === 'toast' ? 'strong' : 'span');
+      i.src = ITEMS[icon].icon; i.alt = ''; a.textContent = top; b.textContent = bottom; el.replaceChildren(i, a, b); return el;
+    }
+    function nextToast() {
+      const next = toasts.shift(), el = $('toast'); toasting = !!next; if (!next) return;
+      awardCard(el, ...next); el.classList.add('on'); Sound.award();
+      setTimeout(() => { el.classList.remove('on'); setTimeout(nextToast, 400); }, TOAST_SECONDS * 1000);
+    }
+    function awards(from) {
+      const all = Object.keys(ACHIEVEMENTS); $('awards').replaceChildren(...all.map(id => { const li = awardCard(document.createElement('li'), ACHIEVEMENTS[id].icon, ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].task); if (earned.has(id)) { li.className = 'got'; li.lastChild.textContent += ' (done)'; } return li; }));
+      menu('Achievements', `You have ${earned.size} of ${all.length}.`, [['Back', from]], 'awards'); back = from;
+    }
+
+    // ---------- quests and endings ----------
+    const QUEST_OF = {}; for (const q in STORY_QUESTS) for (const p in STORY_QUESTS[q].parts) QUEST_OF[p] = q;
+    const isPart = p => Object.hasOwn(QUEST_OF, p);
+    const partsOf = q => Object.keys(STORY_QUESTS[q].parts), ready = q => partsOf(q).every(p => found.has(p));
+    function find(p) {
+      if (tut >= 0 || found.has(p)) return; found.add(p); const q = STORY_QUESTS[QUEST_OF[p]], n = partsOf(QUEST_OF[p]).filter(x => found.has(x)).length;
+      toast(q.icon, `${q.name}: ${n} of 3`, `Found ${q.parts[p].name}`); if (n === 3) hint(q.ready, 7); if (p === 'photo') adaNext = true;
+    }
+    function progress(id, n = (side[id] || 0) + 1) {
+      const q = SIDE_QUESTS[id], was = side[id] || 0; if (tut >= 0 || was >= q.goal || n <= was) return;
+      side[id] = Math.min(n, q.goal); if (side[id] < q.goal) return;
+      const [item, count] = q.reward; give(item, count); toast(q.icon, 'Quest complete!', `${q.name}: +${count} ${ITEMS[item].name.toLowerCase()}`);
+      if (Object.keys(SIDE_QUESTS).every(x => side[x] >= SIDE_QUESTS[x].goal)) earn('quests');
+    }
+    function questTick() {
+      const inside = new Set(placed.filter(o => o.inside).map(o => o.kind)); if (inside.size) progress('home', inside.size);
+      if (!found.has('locket') && land.height(redX.x + .5, redX.z + .5) <= -2) find('locket');
+    }
+    let seen = new Set(); try { const l = JSON.parse(store.get('endings')); if (Array.isArray(l)) seen = new Set(l.filter(id => Object.hasOwn(ENDINGS, id))); } catch {}
+    function ending(id, stay = 'Keep playing') {
+      mode = 'dawn'; Sound.ghostNear(0); seen.add(id); store.set('endings', JSON.stringify([...seen])); save();
+      playScene(id, () => endingMenu(id, stay));
+    }
+    function endingMenu(id, stay) {
+      const all = Object.keys(ENDINGS).length; if (id === 'road' || id === 'rest') earn(id); if (seen.size === all) earn('ends');
+      menu(ENDINGS[id].name, ENDINGS[id].text, [[stay, play], ['Main menu', title]]); $('note').textContent = `Ending ${seen.size} of ${all} found.`;
+    }
+    const cards = list => $('awards').replaceChildren(...list.map(([done, icon, top, bottom]) => { const li = awardCard(document.createElement('li'), icon, top, bottom); if (done) li.className = 'got'; return li; }));
+    function journal(from) {
+      const story = Object.entries(STORY_QUESTS).map(([id, q]) => {
+        const missing = partsOf(id).filter(p => !found.has(p)), done = id === 'ada' && rested;
+        return [done, q.icon, `${q.name} (${3 - missing.length}/3)`, done ? q.done : missing.length ? 'Still to find: ' + missing.map(p => `${q.parts[p].name} (${q.parts[p].where})`).join(', ') + '.' : q.ready];
+      });
+      cards([...story, ...Object.entries(SIDE_QUESTS).map(([id, q]) => { const n = side[id] || 0, done = n >= q.goal; return [done, q.icon, `${q.name} (${n}/${q.goal})`, done ? 'Done.' : `${q.task}. Reward: ${q.reward[1]} ${ITEMS[q.reward[0]].name.toLowerCase()}.`]; })]);
+      menu('Journal', 'Two story quests and four side quests.', [['Back', from]], 'awards'); back = from;
+    }
+    function endings(from) {
+      cards(Object.entries(ENDINGS).map(([id, e]) => [seen.has(id), { sunrise: 'food', road: 'battery', rest: 'bed', hers: 'wool' }[id], seen.has(id) ? e.name : 'Not found yet', e.clue]));
+      const again = [...viewed].filter(id => SCENES[id]).map(id => [`Watch: ${SCENES[id].name}`, () => playScene(id, () => endings(from))]);
+      menu('Story', `Endings found: ${seen.size} of ${Object.keys(ENDINGS).length}.${viewed.has('ada') ? '' : ' Find the photograph in the cabin to learn about Ada.'}`, [['Back', from], ...again], 'awards'); back = from;
+    }
+    const redX = (() => {                 // the nearest open ground to the standing stones that can be dug
+      const s = W.spots.find(o => o.name === 'the chest'); let best = null, bd = 99;
+      for (let x = -HALF + 3 | 0; x < HALF - 3; x++) for (let z = -HALF + 3 | 0; z < HALF - 3; z++) { const d = dist(x + .5, z + .5, s.x, s.z); if (d > 5 && d < bd && canDig(x + .5, z + .5) && !W.solids.some(o => !o.inside && dist(o.x, o.z, x + .5, z + .5) < o.r + 1.7)) { bd = d; best = { x, z }; } }
+      return best;
+    })();
+    const graves = W.spots.find(s => s.name === 'the old graves'), truck = W.spots.find(s => s.name === 'the truck');
+    function driveAway() {
+      if (day < 3) { hint('The engine starts, but the road is still flooded. Try again on day 3.', 4); return; }
+      mode = 'pause'; Sound.pause(); menu('Drive away?', rested ? 'The truck is ready, and the forest is quiet.' : 'The truck is ready. She will still be here when you are gone.', [['Drive away', () => { Sound.start(); ending('road', 'Turn back'); }], ['Stay', play]]); back = play;
+    }
+    function layToRest() {
+      if (!isNight()) { hint('Nothing happens in daylight. Come back at night.', 3.5); return; }
+      const a = P.a; G.x = P.x + Math.sin(a) * 3; G.z = P.z + Math.cos(a) * 3; G.a = a + Math.PI; G.state = 'peace'; G.t = 6; G.alpha = 0; act = null; fear = 0; Sound.moan(); hint('She stops. She is looking at the doll.', 5);
+    }
+
+    // ---------- cutscenes ----------
+    let film = null, viewed = new Set(['intro']); try { const l = JSON.parse(store.get('scenes')); if (Array.isArray(l)) l.filter(id => Object.hasOwn(SCENES, id)).forEach(id => viewed.add(id)); } catch {}
+    const look3 = new T.Vector3();
+    function playScene(id, then) {
+      menu('', '', [['', () => {}]]); $('menu').hidden = true; $('film').hidden = false; Sound.start(); Sound.ghostNear(0); $('scare').hidden = true; scareT = 0;
+      viewed.add(id); store.set('scenes', JSON.stringify([...viewed]));
+      film = { shots: SCENES[id].shots, i: 0, s: 0, did: new Set(), then, was: mode === 'scene' ? 'dawn' : mode, engine: 0 }; mode = 'scene'; W.films.visible = true; $('sub').textContent = film.shots[0].text;
+    }
+    function nextShot() { if (!film) return; film.i++; film.s = 0; film.did.clear(); if (film.i >= film.shots.length) skipScene(); else $('sub').textContent = film.shots[film.i].text; }
+    function skipScene() {
+      if (!film) return; const f = film; film = null; mode = f.was; W.films.visible = W.ghost2.visible = false; $('film').hidden = true; $('fade').style.opacity = 0; post.old.value = 0; W.fireLight.position.set(0, 1.9, 0); W.wreck.position.y = 0; f.then();
+    }
+    $('skip').onclick = e => { e.stopPropagation(); skipScene(); }; $('film').onclick = nextShot;
+    // what the shots in scenes.js can use
+    const wreckAt = { x: W.wreck.position.x, z: W.wreck.position.z, a: W.wreck.rotation.y }, spotAt = n => { const s = W.spots.find(o => o.name === n); return { x: s.x, z: s.z }; };
+    const actors = {
+      wreck: wreckAt, well: spotAt('the well bucket'), graves: spotAt('the old graves'),
+      once(id, fn) { if (!film.did.has(id)) { film.did.add(id); fn(); } },
+      hero(x, z, a, walking) { W.player.visible = true; W.player.position.set(x, 0, z); W.player.rotation.set(0, a, 0); const w = walking ? Math.sin(clock * 8) * .6 : 0; W.legL.rotation.x = W.armR.rotation.x = w; W.legR.rotation.x = W.armL.rotation.x = -w; },
+      ghost(x, z, a, alpha, y = 0) { W.ghost.visible = alpha > .03; W.ghost.position.set(x, y + .15 + Math.sin(clock * 2.3) * .1, z); W.ghost.rotation.y = a; W.ghostMat.opacity = W.faceMat.opacity = alpha; W.ghostLight.position.set(x, 1.8, z); W.ghostLight.intensity = alpha; },
+      ghost2(x, z, a, k) { W.ghost2.visible = k > .05; W.ghost2.scale.setScalar(.6 + k * .4); W.ghost2.position.set(x, .15 + Math.sin(clock * 2 + 1) * .1, z); W.ghost2.rotation.y = a; },
+      girl(x, y, z, a) { W.girl.visible = true; W.girl.position.set(x, y, z); W.girl.rotation.y = a; },
+      villagers(z, leaving) { W.villagers.forEach((m, i) => { const h = m.home; m.visible = true; m.position.set(h.x * (leaving ? .8 : 1), leaving ? Math.abs(Math.sin(clock * 4 + i)) * .06 : 0, z + h.z); m.rotation.y = leaving ? 0 : h.a; }); },
+      rope(drop, sway) { W.ropeProp.visible = drop < 9; W.ropeProp.position.y = -drop; W.ropeProp.rotation.z = Math.sin(clock * 2) * .02 + sway * .05; },
+      truck(x, z, a) { W.roadTruck.visible = true; W.roadTruck.position.set(x, Math.sin(clock * 30) * .015, z); W.roadTruck.rotation.y = a; actors.headlights(x, z, a, 1); },
+      headlights(x, z, a, k) { const sx = Math.sin(a), cz = Math.cos(a); W.beam.position.set(x + sx * 2.5, 1.1, z + cz * 2.5); W.beam.target.position.set(x + sx * 12, .2, z + cz * 12); W.beam.intensity = 3 * k; },
+      lamp(x, y, z, k) { W.fireLight.position.set(x, y, z); W.fireLight.intensity = k * (.95 + Math.sin(clock * 13) * .05); W.fireLight.distance = 17; },
+      fire(k) { W.flame.visible = true; W.flame.scale.setScalar(1); actors.lamp(0, 1.9, 0, k); },
+      shake(k) { W.wreck.position.y = Math.random() * k; },
+      engine() { if (clock > film.engine) { film.engine = clock + .11; Sound.engine(); } },
+    };
+    function drawScene(dt) {
+      clock += dt; film.s += dt; let shot = film.shots[film.i]; if (film.s >= shot.len) { nextShot(); if (!film) return; shot = film.shots[film.i]; }
+      const k = clamp(film.s / shot.len, 0, 1), L = shot.day ? shot.day(k) : 0;
+      for (const m of [W.player, W.ghost, W.ghost2, W.girl, W.roadTruck, W.ropeProp, W.marker, W.redX, W.heldAxe, W.torch, W.beamCone, W.flame, W.sunDisc, W.moonDisc, W.peek, ...W.villagers, ...animals.map(s => s.mesh), ...items.map(i => i.mesh), ...W.spots.map(s => s.glint)]) m.visible = false;
+      W.hold(null); W.beam.intensity = W.fireLight.intensity = W.candleLight.intensity = W.ghostLight.intensity = W.aura.intensity = 0; W.shadow.position.y = .03; W.shadow.visible = W.stuckAxe.visible = true; W.wreck.position.y = 0;
+      flameT -= dt; if (flameT <= 0) { flameT = .09; W.drawFlame(); }
+      shot.play(k, film.s, actors);
+      const c = shot.cam(calm ? .5 : k, actors); camera.position.set(c[0], c[1], c[2]); camera.lookAt(look3.set(c[3], c[4], c[5]));
+      for (const x of W.trees) x.visible = !x.gone && W.segDist(x.position.x, x.position.z, c[0], c[2], c[3], c[5]) > 1.5 && dist(x.position.x, x.position.z, c[0], c[2]) > 2.8 && dist(x.position.x, x.position.z, c[3], c[5]) > 1.6;
+      W.scene.fog.color.lerpColors(W.fogNight, W.fogDay, L); W.scene.fog.density = .034 - L * .01; W.sky.intensity = .62 + L * .45; W.moon.intensity = .42 + L * .5; W.moon.color.lerpColors(moonC, sunC, L); W.moon.position.set(-20, 30, 12); W.glow.visible = L < .6;
+      $('fade').style.opacity = clamp(1 - Math.min(film.s, shot.len - film.s) / .45, 0, 1);
+      post.old.value = shot.old ? .85 : 0; post.fear.value = 0; post.hurt.value = 0; post.day.value = L; post.time.value = clock % 100; showPicture();
     }
 
     // ---------- screens ----------
@@ -204,10 +340,10 @@
       menu('Super Deep Seek', 'Gather by day. At night, she seeks.', [
         ...(d ? [[`Continue: day ${d.day}, ${clockText(d.t)}`, continueGame]] : []),
         ['New game', () => d ? menu('New game?', `Your saved game on day ${d.day} will be replaced.`, [['Keep my save', title], ['Start over', newGame]]) : newGame()],
-        ['Tutorial', tutorial], ['Settings', () => settings(title)], ['Quit', quit],
+        ['Tutorial', tutorial], ['Achievements', () => awards(title)], ['Story and endings', () => endings(title)], ['Settings', () => settings(title)], ['Quit', quit],
       ]);
     }
-    function newGame() { tut = -1; reset(); Bag.add('food', 1); t = 8; save(); hint(STORY[0], 9); play(); }
+    function newGame() { tut = -1; reset(); Bag.add('food', 1); t = 8; save(); hint(`${STORY[0]} ${touchy ? 'Open Pause' : 'Press J'} for your quests.`, 9); playScene('intro', play); }
     function play() {
       Sound.start(); mode = 'play'; $('menu').hidden = true; $('hud').hidden = false; $('touch').hidden = !touchy; $('lesson').hidden = tut < 0; document.activeElement?.blur(); drawHotbar(); grab();
     }
@@ -216,7 +352,7 @@
       const said = ok => ok ? 'Game saved.' : 'This browser is blocking saves, so the game was not saved.';
       if (tut >= 0) menu('Paused', 'The tutorial is waiting.', [['Resume', play], ['Settings', () => settings(pauseMenu)], ['Leave tutorial', title]], 'keys');
       else menu('Paused', `Day ${day}, ${clockText(t)}. Nights survived: ${survived}`, [
-        ['Resume', play], ['Save game', () => { $('note').textContent = said(save()); }], ['Settings', () => settings(pauseMenu)],
+        ['Resume', play], ['Save game', () => { $('note').textContent = said(save()); }], ['Journal', () => journal(pauseMenu)], ['Achievements', () => awards(pauseMenu)], ['Settings', () => settings(pauseMenu)],
         ['Save and quit', () => { if (save()) title(); else menu('Not saved', said(false), [['Go back', pauseMenu], ['Quit anyway', title]]); }],
       ], 'keys');
       back = play;
@@ -226,11 +362,12 @@
       menu('Good night', 'The game has stopped. You can close this tab now.', [['Back to the menu', title]]); $('menu').classList.add('off');
     }
     function die() {
-      closeBag(true);
+      closeBag(true); deaths++;
       const at = P.inside ? { x: W.door.x, z: W.door.z } : { x: P.x, z: P.z }, lost = Bag.slots.filter(Boolean);
       if (lost.length) addPile(at.x, at.z, lost); Bag.clear();
       mode = 'dead'; Sound.ghostNear(0); wakeAt(); health = 100; day++; t = 0; morning(false); save();
       menu('She found you', `You wake up ${home ? 'in your bed' : 'by the campfire'} the next morning.\n\n${lost.length ? 'Your things are in a backpack where you fell. It shows as a yellow dot with a black edge on the map.' : 'You were not carrying anything.'}`, [['Respawn', play], ['Main menu', title]]);
+      if (deaths === 5) ending('hers', 'Wake up');
     }
     function wakeAt() { if (home) Object.assign(P, { x: home.x, z: home.z, inside: !!home.inside }); else Object.assign(P, { x: 2.4, z: 3, inside: false }); light = false; act = null; P.y = P.inside ? 0 : land.height(P.x, P.z); P.vy = 0; }
 
@@ -238,6 +375,7 @@
     function clearAnimals() { animals.forEach(s => W.scene.remove(s.mesh)); animals = []; }
     function reset() {
       day = 1; survived = 0; ended = false; rules = RULES(1); t = 0; fuel = 65; candle = battery = stamina = 1; tired = light = gotAxe = watched = false; health = 100; home = null; sel = 0; act = null; swing = 0;
+      found = new Set(); side = {}; rested = fireKept = false; deaths = 0;
       Bag.clear(); land.clear(); digging = null; looted = new Set(); fear = hurtFx = scareT = 0; W.peek.visible = false; $('scare').hidden = true; $('fade').style.opacity = 0; prompt = '';
       Object.assign(P, { x: 2.4, z: 3, y: 0, vy: 0, a: Math.PI, inside: false }); Object.assign(cam, { yaw: Math.PI * 1.15, pitch: .25, d: 4.6 }); Object.assign(G, { state: 'away', t: 99, burn: 0, alpha: 0 });
       for (const x of W.trees) regrow(x); falling = [];
@@ -255,10 +393,9 @@
       if (natural) { Sound.dawn(); hint(STORY[day - 1] || `Day ${day}. Nights survived: ${survived}.`, 9); }
     }
     function nextDay() {
-      day++; survived++; t = 0; morning(); if (tut < 0) save();
+      day++; survived++; t = 0; morning(); if (tut < 0) save(); checkAwards();
       if (survived >= GOAL && !ended && tut < 0) {
-        ended = true; save(); mode = 'dawn'; Sound.ghostNear(0);
-        menu('Sunrise', 'The road is clear and the truck starts on the first try. In the mirror, someone small is sitting by your fire, warm at last.\n\nYou survived five nights. You can leave, or stay and see how long you last.', [['Keep playing', play], ['Main menu', title]]);
+        ended = true; ending('sunrise');
       }
     }
     const changed = (x, z) => land.cells.has(cellOf(x) + ',' + cellOf(z));
@@ -280,7 +417,7 @@
     function animalTick(dt) {
       for (const s of animals) {
         const kind = ANIMALS[s.kind]; s.t -= dt; s.hurt = Math.max(0, s.hurt - dt); if (s.dead) { s.dead += dt; continue; }
-        const ghostly = G.state !== 'away' && G.state !== 'flee' && dist(G.x, G.z, s.x, s.z) < 7, shy = kind.shy && nearestPlayer(s.x, s.z) < kind.shy;
+        const ghostly = !['away', 'flee', 'peace'].includes(G.state) && dist(G.x, G.z, s.x, s.z) < 7, shy = kind.shy && nearestPlayer(s.x, s.z) < kind.shy;
         if ((ghostly || shy) && s.state !== 'run') { const from = ghostly ? G : P; s.state = 'run'; s.t = 2.5; s.a = Math.atan2(s.x - from.x, s.z - from.z) + rand(-.4, .4); if (ghostly && nearestPlayer(s.x, s.z) < 16) Sound.call(s.kind); }
         if (s.t <= 0) { s.state = s.state === 'graze' && !isNight() ? 'walk' : 'graze'; s.t = rand(2, 6); if (s.state === 'walk') s.a = rand(0, 6.283); }
         const v = s.state === 'run' ? kind.run : s.state === 'walk' ? kind.walk : 0; if (!v) continue;
@@ -295,13 +432,16 @@
     }
 
     // ---------- hitting things ----------
+    const wooden = kind => kind === 'wood' || kind === 'plank';
     function target() {                   // whatever is in front of the player
       const fx = Math.sin(P.a), fz = Math.cos(P.a); let best = null, score = 9;
       const look = (kind, o, x, z, reach) => { const d = dist(P.x, P.z, x, z), dot = ((x - P.x) * fx + (z - P.z) * fz) / (d || 1); if (d < reach && dot > .35 && d - dot * 1.5 < score) { score = d - dot * 1.5; best = { kind, o }; } };
       if (!P.inside) {
-        if (tool().dirt) { const c = cellAhead(); if (c.ok && land.top(c.x, c.z)) return { kind: 'cell', o: c }; }
-        if (tool().ghost && G.alpha > .3 && ['stalk', 'chase', 'wait'].includes(G.state)) look('ghost', G, G.x, G.z, 3);
-        for (const s of animals) if (!s.dead) look('animal', s, s.x, s.z, 2.6);
+        // the ghost comes first, then animals, then the ground (with a pickaxe), then trees
+        if (tool().ghost && G.alpha > .3 && ['stalk', 'chase', 'wait'].includes(G.state)) { look('ghost', G, G.x, G.z, 3); if (best) return best; }
+        for (const s of animals) if (!s.dead && Math.abs(land.height(s.x, s.z) - P.y) < 1.5) look('animal', s, s.x, s.z, 2.6);
+        if (best) return best;
+        { const c = cellAhead(), top = c.ok && land.top(c.x, c.z); if (top && (tool().dirt || wooden(top))) return { kind: 'cell', o: c }; }
         for (const x of W.trees) if (x.block && !x.cut) look('tree', x, x.position.x, x.position.z, 2.2);
       }
       for (const o of placed) if (o.inside === P.inside) look('placed', o, o.x, o.z, 2.3);
@@ -309,29 +449,33 @@
     }
     function cellAhead() {                // the ground square you are aiming at: look down for the one under your feet
       const far = cam.pitch > .75 ? 0 : 1.3, x = cellOf(P.x + Math.sin(cam.yaw) * far), z = cellOf(P.z + Math.cos(cam.yaw) * far), mx = x + .5, mz = z + .5;
-      const ok = !P.inside && Math.max(Math.abs(mx), Math.abs(mz)) < HALF - 2 && Math.hypot(mx, mz) > 3.8 && dist(mx, mz, W.door.x, W.door.z) > 2.2 && !W.solids.some(s => !s.off && !s.inside && dist(s.x, s.z, mx, mz) < s.r + .6) && !W.trees.some(t => t.block && !t.gone && dist(t.position.x, t.position.z, mx, mz) < .9);
+      const ok = !P.inside && canDig(mx, mz);
       return { x, z, ok, under: x === cellOf(P.x) && z === cellOf(P.z) };
+    }
+    function canDig(mx, mz) {
+      return Math.max(Math.abs(mx), Math.abs(mz)) < HALF - 2 && Math.hypot(mx, mz) > 3.8 && dist(mx, mz, W.door.x, W.door.z) > 2.2 && !W.solids.some(s => !s.off && !s.inside && dist(s.x, s.z, mx, mz) < s.r + .6) && !W.trees.some(t => t.block && !t.gone && dist(t.position.x, t.position.z, mx, mz) < .9);
     }
     function strike() {
       const g = target(), t0 = tool();
       if (!g) { if (t0.dirt && !P.inside) hint(cellAhead().ok ? 'Solid bedrock. You can\'t dig deeper.' : 'You can\'t dig here. Find open ground.', 2); return; }
       if (g.kind === 'cell') {
         const c = g.o, kind = land.top(c.x, c.z), key = c.x + ',' + c.z + ',' + land.height(c.x, c.z); if (digging?.key !== key) digging = { key, hp: 0 };
-        digging.hp += 1 / t0[kind === 'dirt' ? 'dirt' : 'rock']; Sound.dig(kind === 'stone');
+        digging.hp += 1 / (wooden(kind) ? t0.chop ? t0.chop - 1 : t0.dirt ? 3 : 4 : t0[kind === 'dirt' ? 'dirt' : 'rock']); wooden(kind) ? Sound.chop() : Sound.dig(kind === 'stone');
         if (digging.hp > .99) { digging = null; const x = c.x + .5, z = c.z + .5, stump = W.trees.find(t => t.stump && dist(t.position.x, t.position.z, x, z) < 1); if (stump) { W.scene.remove(stump.stump); stump.stump = null; } land.dig(c.x, c.z); give(kind, 1); }
         return;
       }
       if (g.kind === 'ghost') {           // a sword pushes her back, and enough hits drive her off
         const away = Math.atan2(G.x - P.x, G.z - P.z); G.x += Math.sin(away) * 2; G.z += Math.cos(away) * 2; G.hits = (G.hits || 0) + t0.ghost; Sound.hit(); Sound.shriek();
-        if (G.hits > 1) { G.hits = 0; G.state = 'flee'; G.t = 1; Sound.flee(); } return;
+        if (G.hits > 1) { earn('fight'); progress('hunter'); G.hits = 0; G.state = 'flee'; G.t = 1; Sound.flee(); } return;
       }
       if (g.kind === 'animal') {
         const s = g.o, kind = ANIMALS[s.kind]; s.hp -= t0.hurt; s.hurt = .25; s.state = 'run'; s.t = 3; s.a = Math.atan2(s.x - P.x, s.z - P.z); Sound.hit(); Sound.call(s.kind);
-        if (s.hp < .01) { s.dead = .01; if (kind.wool) drop('wool', s.x, s.z, kind.wool); drop('raw', s.x + .5, s.z + .3, kind.meat); }
+        if (s.hp < .01) { if (s.kind === 'deer') earn('deer'); s.dead = .01; if (kind.wool) drop('wool', s.x, s.z, kind.wool); drop('raw', s.x + .5, s.z + .3, kind.meat); }
       } else if (g.kind === 'tree') {
         g.o.hits += 1 / (t0.chop || HAND.chop); Sound.chop(); if (G.state === 'away' && isNight()) G.t -= 1.5;   // she hears it
         if (g.o.hits > .99) fell(g.o);
-      } else { g.o.hits = (g.o.hits || 0) + 1; Sound.hit(); if (g.o.hits > 2) { remove(g.o); give(g.o.kind, 1); } }
+      } else if (g.o.slots?.some(Boolean)) { Sound.hit(); hint('Take everything out of the chest first.', 2.5); }
+      else { g.o.hits = (g.o.hits || 0) + 1; Sound.hit(); if (g.o.hits > 2) { remove(g.o); give(g.o.kind, 1); } }
     }
     function fell(x) {
       x.cut = x.block.off = true; x.cutDay = day; x.stump = W.stumpAt(x); Sound.fall();
@@ -341,10 +485,10 @@
     function give(id, n) { const left = Bag.add(id, n); if (left) { drop(id === 'axe' || !W.canDrop(id) ? 'pack' : id, P.x, P.z, left).kind = id; hint('Your inventory is full.', 2); } drawHotbar(); }
 
     // ---------- placing things ----------
-    function put(kind, x, z, a, inside) {
+    function put(kind, x, z, a, inside, slots) {
       const spots = kind === 'bed' ? [[0, .5], [0, -.5]] : [[0, 0]];
       const blocks = spots.map(([, l]) => ({ x: x + Math.sin(a) * l, z: z + Math.cos(a) * l, r: kind === 'bed' ? .5 : .62, h: kind === 'bed' ? .6 : 1, inside })); W.solids.push(...blocks);
-      const o = { kind, x, z, a, inside, blocks, mesh: W.furniture(kind, x, z, a, inside) }; placed.push(o); return o;
+      const o = { kind, x, z, a, inside, blocks, mesh: W.furniture(kind, x, z, a, inside) }; if (kind === 'chest') o.slots = cleanSlots(slots, 27); placed.push(o); return o;
     }
     function remove(o) { W.scene.remove(o.mesh); placed = placed.filter(p => p !== o); o.blocks.forEach(b => W.solids.splice(W.solids.indexOf(b), 1)); if (home && dist(home.bx, home.bz, o.x, o.z) < .1) home = null; }
     function place() {
@@ -372,27 +516,31 @@
     const atFire = () => !P.inside && Math.hypot(P.x, P.z) < safeRadius();
     const nearAxe = () => !gotAxe && !P.inside && dist(P.x, P.z, W.AXE.x, W.AXE.z) < 1.8;
     const nearSpot = () => W.spots.find((s, i) => !looted.has(i) && s.inside === P.inside && dist(P.x, P.z, s.x, s.z) < s.reach);
-    const nearPlaced = () => placed.filter(o => o.inside === P.inside && dist(P.x, P.z, o.x, o.z) < (o.kind === 'bed' ? 2.1 : 1.9)).sort((a, b) => dist(P.x, P.z, a.x, a.z) - (a.kind === 'bed' ? .8 : 0) - dist(P.x, P.z, b.x, b.z) + (b.kind === 'bed' ? .8 : 0))[0];
+    // with a block in your hand you have to face the furniture, so you can also build next to it
+    const nearPlaced = face => placed.filter(o => o.inside === P.inside && (!face || (Math.sin(cam.yaw) * (o.x - P.x) + Math.cos(cam.yaw) * (o.z - P.z)) / (dist(P.x, P.z, o.x, o.z) || 1) > .6) && dist(P.x, P.z, o.x, o.z) < (o.kind === 'bed' ? 2.1 : 1.9)).sort((a, b) => dist(P.x, P.z, a.x, a.z) - (a.kind === 'bed' ? .8 : 0) - dist(P.x, P.z, b.x, b.z) + (b.kind === 'bed' ? .8 : 0))[0];
     const oldBed = () => P.inside && dist(P.x, P.z, ROOM.bed.x, ROOM.bed.z) < 2.3;
 
     function choices() {                  // what "use" does right now: [label, action]
-      const h = held()?.id, o = nearPlaced();
+      const h = held()?.id, block = ITEMS[h]?.block && !P.inside, o = nearPlaced(block);
       if (nearDoor()) return [P.inside ? 'go outside' : 'hide in the cabin', useDoor];
+      if (tut < 0 && !P.inside && !rested && ready('ada') && G.state !== 'peace' && dist(P.x, P.z, graves.x, graves.z) < 3.2) return ["leave Ada's things at the grave", layToRest];
       if (ITEMS[h]?.place) return [`place the ${ITEMS[h].name.toLowerCase()}`, place];
       if (nearFire() && h === 'raw') return ['cook the meat', cook];
       if (ITEMS[h]?.heal && health < 100) return [`eat the ${ITEMS[h].name.toLowerCase()}`, () => eat(h)];
       if (h === 'battery' && battery < .95) return ['put in the battery', charge];
-      if (ITEMS[h]?.block && !P.inside && (cellAhead().ok || !o)) return [`place the ${h} block`, placeBlock];
+      if (o?.kind === 'chest') return ['open the chest', () => openBag(2, o)];
       if (o) return o.kind === 'table' ? ['craft', () => openBag(3)] : ['sleep', () => sleep(o)];
       if (nearAxe()) return ['take the axe', () => { gotAxe = true; give('axe', 1); const i = Bag.slots.findIndex(s => s?.id === 'axe'); if (i >= 0 && i < 9) select(i); Sound.pickup(); if (tut < 0) hint(`${HIT} next to a tree to chop it.`, 4); }];
       if (nearFire() && Bag.count('wood') && fuel < 95) return ['put wood on the fire', feed];
       const s = nearSpot(); if (s) return [`search ${s.name}`, () => { act = { target: s, t: 0, beat: 0 }; P.a = Math.atan2(s.x - P.x, s.z - P.z); }];
+      if (block && cellAhead().ok) return [h === 'plank' ? 'place the planks' : h === 'wood' ? 'place the wood' : `place the ${h} block`, placeBlock];
+      if (tut < 0 && !P.inside && ready('truck') && dist(P.x, P.z, truck.x, truck.z) < 3) return ['start the truck', driveAway];
       if (oldBed()) return ['look at the bed', () => hint('The mattress is rotten. You need to craft your own bed.', 3)];
       return null;
     }
     function use() { if (act || bagOpen) return; choices()?.[1](); }
     function feed() { Bag.take('wood'); fuel = Math.min(100, fuel + LOG_FUEL); Sound.feed(); drawHotbar(); }
-    function cook() { Bag.take('raw'); give('cooked', 1); Sound.feed(); hint('Cooked meat heals much more.', 2); }
+    function cook() { Bag.take('raw'); give('cooked', 1); progress('cook'); Sound.feed(); hint('Cooked meat heals much more.', 2); }
     function charge() { Bag.take('battery'); battery = Math.min(1, battery + .6); Sound.click(); drawHotbar(); }
     function eat(id) { Bag.take(id); health = Math.min(100, health + ITEMS[id].heal); Sound.eat(); drawHotbar(); }
     function quickEat() { const id = ['cooked', 'food', 'raw'].find(i => Bag.count(i)); if (!id) hint('You have no food. Hunt animals, or search cars and tents.', 2.5); else if (health >= 100) hint('You are not hurt. Save the food.', 2); else eat(id); }
@@ -410,24 +558,27 @@
       if (!act) return; if (moving) { act = null; return; }
       act.t += dt; act.beat += dt; if (act.beat > .3) { act.beat = 0; Sound.rustle(); }
       if (act.t < SEARCH_SECONDS) return;
-      const s = act.target; act = null; looted.add(W.spots.indexOf(s));
-      const id = s.always || ['food', 'battery', 'wood', 'wool', 'food', ''][Math.random() * 6 | 0]; if (!id) { hint('Nothing here.', 2.5); return; }
-      const n = id === 'wood' ? 2 : 1; give(id, n); Sound.pickup(); hint(`You found ${{ food: 'a can of food', battery: 'a battery', wood: '2 dry logs', wool: 'some wool' }[id]}.`, 3);
+      const s = act.target; act = null; looted.add(W.spots.indexOf(s)); let extra = '';
+      for (const p in QUEST_OF) if (tut < 0 && !found.has(p) && STORY_QUESTS[QUEST_OF[p]].parts[p].spot === s.name) {
+        if (p !== 'doll') find(p); else if (Bag.take('rope')) { find(p); drawHotbar(); } else extra = ' Something is stuck far down the well. A rope would reach it.';
+      }
+      const id = s.always || ['food', 'battery', 'wood', 'wool', 'food', ''][Math.random() * 6 | 0]; if (!id) { if (hintT < 6) hint('Nothing here.' + extra, extra ? 5 : 2.5); return; }
+      const n = id === 'wood' ? 2 : 1; give(id, n); Sound.pickup(); if (hintT < 6) hint(`You found ${{ food: 'a can of food', battery: 'a battery', wood: '2 dry logs', wool: 'some wool' }[id]}.${extra}`, extra ? 6 : 3);
     }
 
     // ---------- sleeping ----------
     function sleep(bed) {
       if (!isNight()) { hint('You can only sleep at night.', 2.5); return; }
       if (G.state !== 'away' && G.state !== 'flee' && (P.inside || dist(P.x, P.z, G.x, G.z) < 16)) { hint('You can\'t sleep now. She is near.', 2.5); return; }
-      home = { x: P.x, z: P.z, inside: P.inside, bx: bed.x, bz: bed.z };
-      const guarded = P.inside || fuel > 0 && Math.hypot(bed.x, bed.z) < 10; wakeUp = tut < 0 && !guarded && Math.random() < .35;
+      fireKept = false; home = { x: P.x, z: P.z, inside: P.inside, bx: bed.x, bz: bed.z };
+      const guarded = P.inside || fuel > 0 && Math.hypot(bed.x, bed.z) < 10; wakeUp = tut < 0 && !rested && !guarded && Math.random() < .35;
       mode = 'sleep'; sleepT = 0; light = false; release(); W.sleeper = bed; Sound.sleep(); Sound.ghostNear(0); $('prompt').textContent = '';
     }
     function sleepTick(dt) {
       sleepT += dt; $('fade').style.opacity = clamp(sleepT / 1.6, 0, 1); if (sleepT < 2.4) return;
       $('fade').style.opacity = 0; W.sleeper = null; mode = 'play';
       if (wakeUp) { t = Math.min(t + 5, CYCLE - 8); appear(6); Sound.shriek(); hint('Something touched your face. Beds are safer in the cabin or by a lit fire.', 5); return; }
-      fuel = Math.max(0, fuel - 25); health = Math.min(100, health + 30); if (tut >= 0) { t = 5; Sound.dawn(); G.state = 'away'; return; } nextDay();
+      fuel = Math.max(0, fuel - 25); health = Math.min(100, health + 30); if (tut >= 0) { t = 5; Sound.dawn(); G.state = 'away'; return; } earn('bed'); nextDay();
     }
 
     // ---------- ghost ----------
@@ -450,8 +601,9 @@
     const fade = (to, dt) => { G.alpha += (to - G.alpha) * Math.min(1, dt * 5); };
     function ghostTick(dt) {
       const far = P.inside ? 99 : dist(P.x, P.z, G.x, G.z); let want = 0; G.t -= dt;
-      if (G.state === 'away') { if (isNight() && G.t <= 0) { if (P.inside) { G.x = W.door.x; G.z = W.door.z; G.state = 'wait'; G.t = 6; } else appear(rand(13, 17)); } }
+      if (G.state === 'away') { if (isNight() && !rested && G.t <= 0) { if (P.inside) { G.x = W.door.x; G.z = W.door.z; G.state = 'wait'; G.t = 6; } else appear(rand(13, 17)); } }
       else if (G.state === 'watch') { want = .4; G.a = Math.atan2(P.x - G.x, P.z - G.z); if (G.t <= 0 || far < 13) { G.state = 'away'; G.t = 99; } }
+      else if (G.state === 'peace') { want = G.t > 2 ? .9 : 0; if (G.t <= 0) { G.state = 'away'; G.t = 99; rested = true; ending('rest'); } }
       else if (G.state === 'flee') { want = .5; G.x -= Math.sin(G.a) * 9 * dt; G.z -= Math.cos(G.a) * 9 * dt; if (G.t <= 0) vanish(4); }
       else {
         const guarded = P.inside || atFire();
@@ -463,7 +615,7 @@
         if (G.state === 'chase' && G.t <= 0) vanish();
         if (G.state === 'wait') { if (P.inside && d < 1.5) v = 0; if (G.t <= 0) vanish(2); }
         if (light && !P.inside && far < 9.5 && facing() > .82) {        // the flashlight hurts her
-          G.burn += dt; v *= .3; want = .5 + Math.random() * .5; if (G.burn > rules.burn) { G.state = 'flee'; G.t = 1; Sound.flee(); fade(want, dt); return; }
+          G.burn += dt; v *= .3; want = .5 + Math.random() * .5; if (G.burn > rules.burn) { earn('light'); progress('hunter'); G.state = 'flee'; G.t = 1; Sound.flee(); fade(want, dt); return; }
         } else G.burn = Math.max(0, G.burn - dt * .5);
         G.x += dx / d * v * dt; G.z += dz / d * v * dt;
         const f = Math.hypot(G.x, G.z), keep = safeRadius() + 1;        // the fire keeps her out
@@ -525,26 +677,29 @@
 
     function tick(dt) {
       const before = t; t += dt;
-      if (t >= CYCLE) { nextDay(); if (mode !== 'play') return; }
+      if (G.state === 'peace') t = Math.min(t, CYCLE - 1);
+      if (t >= CYCLE) { if (fireKept) progress('fire'); nextDay(); if (mode !== 'play') return; }
       if (tut < 0) {
         if (before < DAY - 25 && t >= DAY - 25) hint('The sun is going down. Get wood on the fire, or get to bed.', 5);
-        if (before < DAY && t >= DAY) { G.state = 'away'; G.t = rand(5, 9); Sound.moan(); save(); }
-        if (!watched && day > 1 && t > 70 && t < 130 && !P.inside && G.state === 'away') { watched = true; appear(20); G.state = 'watch'; G.t = 5; }
+        if (before < DAY && t >= DAY) { G.state = 'away'; G.t = rand(5, 9); fireKept = fuel > 0; if (!rested) Sound.moan(); save(); }
+        if (!rested && !watched && day > 1 && t > 70 && t < 130 && !P.inside && G.state === 'away') { watched = true; appear(20); G.state = 'watch'; G.t = 5; }
       }
       playerTick(dt); searchTick(dt); animalTick(dt);
       if (light) { battery = Math.max(0, battery - dt / 45); if (!battery) { light = false; Sound.click(); hint('The flashlight died. Hold a battery and use it.', 3); } }
+      if (fuel <= 0) fireKept = false;
       const was = fuel; fuel = Math.max(0, fuel - (isNight() ? rules.fireBurn : .15) * dt);
       if (was > 22 && fuel <= 22) hint('The campfire is dying.', 4); if (was > 0 && fuel === 0) hint('The fire is out. Bring wood to light it again.', 5);
-      if (P.inside && isNight()) { candle = Math.max(0, candle - dt / CANDLE_SECONDS); if (!candle) leave(true); } else candle = Math.min(1, candle + dt / 50);
+      if (P.inside && isNight() && !rested) { candle = Math.max(0, candle - dt / CANDLE_SECONDS); if (!candle) leave(true); } else candle = Math.min(1, candle + dt / 50);
       if (atFire() && health < FIRE_HEALS_TO) health = Math.min(FIRE_HEALS_TO, health + dt * 2);
       ghostTick(dt); if (tut >= 0) tutorialTick(dt); if (mode !== 'play') return;
 
       if (P.inside && G.state === 'wait') { knockT -= dt; if (knockT <= 0) { knockT = 4; Sound.knock(); if (!peeked && day > 1 && $('jump').checked) { peeked = true; W.peek.visible = true; Sound.shriek(); setTimeout(() => { W.peek.visible = false; }, 900); } } }
-      eventT -= dt; if (eventT <= 0 && G.state === 'away' && (isNight() || day > 1)) { eventT = rand(14, 26); Math.random() < .6 ? Sound.twig() : Sound.moan(); }
-      const gd = P.inside ? (G.state === 'wait' ? 6 : 99) : dist(P.x, P.z, G.x, G.z), near = G.state === 'away' || G.state === 'watch' ? 0 : clamp(1 - gd / 14, 0, 1);
+      eventT -= dt; if (eventT <= 0 && G.state === 'away' && (isNight() || day > 1)) { eventT = rand(14, 26); rested || Math.random() < .6 ? Sound.twig() : Sound.moan(); }
+      const gd = P.inside ? (G.state === 'wait' ? 6 : 99) : dist(P.x, P.z, G.x, G.z), near = ['away', 'watch', 'peace'].includes(G.state) ? 0 : clamp(1 - gd / 14, 0, 1);
       fear += (near - fear) * Math.min(1, dt * 3); Sound.ghostNear(near); heartT -= dt; if (near > .1 && heartT <= 0) { heartT = 1.1 - near * .6; Sound.heart(); }
       hintT -= dt; if (hintT <= 0) $('hint').textContent = '';
-      hud();
+      checkAwards(); if (tut < 0) questTick(); hud();
+      if (adaNext) { adaNext = false; playScene('ada', () => { hint('On the back of the photograph: Ada Pine, 1931.', 5); play(); }); }
     }
 
     // ---------- on-screen info ----------
@@ -562,30 +717,47 @@
       $('clock').textContent = tut >= 0 ? 'Tutorial' : `Day ${day}, ${clockText(t)}`;
       bar('b-fire', fuel / 100); bar('b-candle', candle); $('b-candle').hidden = !P.inside && candle === 1; bar('b-run', stamina); bar('b-bat', battery); bar('b-health', health / 100);
       const c = choices(), g = target(), txt = [];
-      if (c) txt.push(`${USE}: ${c[0]}`); if (g && !(g.kind === 'placed' && c)) txt.push(`${HIT}: ${{ tree: 'chop', animal: `hit the ${g.o.kind}`, ghost: 'fight her off', placed: 'pick it up', cell: g.kind === 'cell' && land.top(g.o.x, g.o.z) === 'stone' ? 'mine the stone' : 'dig the dirt' }[g.kind]}`);
+      if (c) txt.push(`${USE}: ${c[0]}`); if (g && !(g.kind === 'placed' && c)) txt.push(`${HIT}: ${{ tree: 'chop', animal: `hit the ${g.o.kind}`, ghost: 'fight her off', placed: 'pick it up', cell: g.kind === 'cell' && { stone: 'mine the stone', wood: 'break the wood', plank: 'break the planks' }[land.top(g.o.x, g.o.z)] || 'dig the dirt' }[g.kind]}`);
       prompt = bagOpen ? '' : act ? `Searching ${act.target.name}…` : txt.join('   '); if ($('prompt').textContent !== prompt) $('prompt').textContent = prompt;
       const prog = act ? act.t / SEARCH_SECONDS : g?.kind === 'tree' && g.o.hits > 0 ? g.o.hits : g?.kind === 'cell' && digging?.key === g.o.x + ',' + g.o.z + ',' + land.height(g.o.x, g.o.z) ? digging.hp : 0; $('act').hidden = !prog; $('act').firstElementChild.style.width = Math.min(100, prog * 100) + '%';
-      const m = mapG, at = v => 40 + v / HALF * 37 | 0, dot = (x, z, s, c) => { m.fillStyle = c; m.fillRect(at(x) - (s >> 1), at(z) - (s >> 1), s, s); };
-      m.fillStyle = '#19231f'; m.fillRect(0, 0, 80, 80); m.fillStyle = '#2b3a31';
+      drawMap(mapG, false); if (!$('atlas').hidden) drawMap(bigG, true);
+    }
+    const bigG = $('bigmap').getContext('2d');
+    function toggleMap(on = $('atlas').hidden) { $('atlas').hidden = !on; }
+    $('map').addEventListener('click', () => mode === 'play' && toggleMap()); $('atlas').addEventListener('click', () => toggleMap(false));
+    function drawMap(m, big) {            // the same drawing for the small map and the large one
+      m.setTransform(big ? 8 : 1, 0, 0, big ? 8 : 1, 0, 0);
+      const snap = v => big ? v : v | 0, at = v => snap(40 + v / HALF * 37), dot = (x, z, size, c) => { m.fillStyle = c; const s = big ? size * .62 : size; m.fillRect(snap(at(x) - s / 2), snap(at(z) - s / 2), s, s); };
+      m.fillStyle = '#19231f'; m.fillRect(0, 0, 80, 80); m.fillStyle = '#2f4237';
       for (const x of W.trees) if (!x.cut && Math.abs(x.position.x) < HALF && Math.abs(x.position.z) < HALF) m.fillRect(at(x.position.x), at(x.position.z), 1, 1);
+      for (const [k, c] of land.cells) { const [x, z] = k.split(',').map(Number), top = c.s[c.s.length - 1]; m.fillStyle = { wood: '#8a6540', plank: '#c4935a', dirt: '#7f5e40', stone: '#a0a5a7' }[top] || '#0b1010'; m.fillRect(at(x), at(z), 1, 1); }
       for (const l of W.landmarks) dot(l.x, l.z, l.name === 'Cabin' ? 6 : 3, l.name === 'Cabin' ? '#ffd48a' : W.spots.some((s, i) => !looted.has(i) && !s.inside && dist(s.x, s.z, l.x, l.z) < 1) ? '#d9c25a' : '#77827c');
-      for (const k of land.cells.keys()) { const [x, z] = k.split(','); dot(+x, +z, 1, '#8b9194'); }
-      for (const s of animals) dot(s.x, s.z, 2, { sheep: '#ffffff', cow: '#a5714c', pig: '#e8a49b', chicken: '#e8d9a0', deer: '#c08a55' }[s.kind]); for (const o of placed) if (!o.inside) dot(o.x, o.z, 3, o.kind === 'bed' ? '#e0584a' : '#b98a55');
+      for (const s of animals) dot(s.x, s.z, 2, { sheep: '#ffffff', cow: '#a5714c', pig: '#e8a49b', chicken: '#e8d9a0', deer: '#c08a55' }[s.kind]);
+      for (const o of placed) if (!o.inside) dot(o.x, o.z, 3, { bed: '#e0584a', chest: '#ffb14a' }[o.kind] || '#b98a55');
       for (const o of piles) { dot(o.x, o.z, 6, '#000'); dot(o.x, o.z, 4, '#ffe27a'); }
+      const showX = !found.has('locket') && tut < 0; if (showX) { const x = at(redX.x + .5), z = at(redX.z + .5); m.fillStyle = '#ff5a48'; for (const [a, b] of [[0, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]]) m.fillRect(x + a, z + b, 1, 1); }
       dot(0, 0, 5, fuel > 0 ? '#ff8b3d' : '#5b4a40');
-      const px = P.inside ? W.door.x : P.x, pz = P.inside ? W.door.z : P.z; dot(px, pz, 4, '#ffffff'); if (!P.inside) dot(px + Math.sin(cam.yaw) * 3.2, pz + Math.cos(cam.yaw) * 3.2, 2, '#ffffff');
+      const px = P.inside ? W.door.x : P.x, pz = P.inside ? W.door.z : P.z;
+      if (!big) { dot(px, pz, 4, '#ffffff'); if (!P.inside) dot(px + Math.sin(cam.yaw) * 3.2, pz + Math.cos(cam.yaw) * 3.2, 2, '#ffffff'); return; }
+      m.save(); m.translate(at(px), at(pz)); m.rotate(-cam.yaw); m.fillStyle = '#fff'; m.strokeStyle = '#000'; m.lineWidth = .4; m.beginPath(); m.moveTo(0, 2.4); m.lineTo(1.5, -1.5); m.lineTo(0, -.7); m.lineTo(-1.5, -1.5); m.closePath(); m.fill(); m.stroke(); m.restore();
+      m.setTransform(1, 0, 0, 1, 0, 0); m.font = '26px VT323, monospace'; m.textAlign = 'center'; m.lineWidth = 5; m.strokeStyle = '#0a1016'; m.lineJoin = 'round';
+      const label = (s, x, z, c = '#dfe3d6', dy = 38) => { const X = clamp(at(x) * 8, 50, 590), Z = at(z) * 8 + dy; m.strokeText(s, X, Z); m.fillStyle = c; m.fillText(s, X, Z); };
+      for (const l of W.landmarks) label(l.name, l.x, l.z); label('Campfire', 0, 0, '#ffb27a');
+      for (const o of placed) if (!o.inside && o.kind !== 'table') label(o.kind === 'bed' ? 'Bed' : 'Chest', o.x, o.z, '#ffc08f', 28); for (const o of piles) label('Your things', o.x, o.z, '#ffe27a');
+      label('You', px, pz, '#ffffff', -24); m.textAlign = 'left'; m.fillStyle = '#b9c2ba'; m.fillText(touchy ? 'Tap to close' : 'M to close', 14, 626);
     }
 
     // ---------- inventory and crafting ----------
-    let size = 2, grid = Array(9).fill(null), cur = null, crafted = '';
+    let size = 2, grid = Array(9).fill(null), cur = null, crafted = '', chest = null;
     const bagSlots = Array.from({ length: 36 }, (_, i) => { const b = newSlot(); (i < 9 ? $('bar') : $('main')).append(b); return b; });
     const gridSlots = Array.from({ length: 9 }, () => { const b = newSlot(); $('grid').append(b); return b; });
+    const chestSlots = Array.from({ length: 27 }, () => { const b = newSlot(); $('store').append(b); return b; });
     const wire = (b, list, i) => {
       b.tabIndex = 0;
       b.addEventListener('click', e => e.shiftKey ? quickMove(list(), i) : clickSlot(list(), i, false));
       b.addEventListener('contextmenu', e => { e.preventDefault(); clickSlot(list(), i, true); });
     };
-    bagSlots.forEach((b, i) => wire(b, () => Bag.slots, i)); gridSlots.forEach((b, i) => wire(b, () => grid, i));
+    bagSlots.forEach((b, i) => wire(b, () => Bag.slots, i)); gridSlots.forEach((b, i) => wire(b, () => grid, i)); chestSlots.forEach((b, i) => wire(b, () => chest.slots, i));
     function clickSlot(list, i, one) {    // left click moves a stack, right click splits it
       const s = list[i];
       if (!cur) { if (!s) return; const k = one ? Math.ceil(s.n / 2) : s.n; cur = { id: s.id, n: k }; s.n -= k; if (!s.n) list[i] = null; }
@@ -593,10 +765,16 @@
       else { list[i] = cur; cur = s; }
       drawBag();
     }
+    function shift(from, i, to, a, b) {   // move a stack: first onto stacks of the same item, then into an empty slot
+      const s = from[i];
+      for (let j = a; j < b && s.n; j++) if (to[j]?.id === s.id) { const k = Math.min(s.n, ITEMS[s.id].max - to[j].n); to[j].n += k; s.n -= k; }
+      const j = to.findIndex((x, n) => !x && n >= a && n < b); if (s.n && j >= 0) { to[j] = { ...s }; s.n = 0; } if (!s.n) from[i] = null;
+    }
     function quickMove(list, i) {
       const s = list[i]; if (!s) return;
-      if (list === grid) { const n = Bag.add(s.id, s.n); list[i] = n ? { id: s.id, n } : null; }
-      else { const [a, b] = i < 9 ? [9, 36] : [0, 9]; for (let j = a; j < b && list[i]; j++) { if (!list[j]) { list[j] = s; list[i] = null; } else if (list[j].id === s.id) { const k = Math.min(s.n, ITEMS[s.id].max - list[j].n); list[j].n += k; s.n -= k; if (!s.n) list[i] = null; } } }
+      if (list === grid || chest && list === chest.slots) { const n = Bag.add(s.id, s.n); list[i] = n ? { id: s.id, n } : null; }
+      else if (chest) shift(list, i, chest.slots, 0, 27);
+      else { const [a, b] = i < 9 ? [9, 36] : [0, 9]; shift(list, i, list, a, b); }
       drawBag();
     }
     const recipeNow = () => matchRecipe(grid.slice(0, size * size).map(s => s?.id || null), size);
@@ -626,6 +804,7 @@
     const note = s => { $('bagnote').textContent = s; };
     function drawBag() {
       bagSlots.forEach((b, i) => fillSlot(b, Bag.slots[i])); gridSlots.forEach((b, i) => { b.hidden = i >= size * size; fillSlot(b, grid[i]); });
+      if (chest) chestSlots.forEach((b, i) => fillSlot(b, chest.slots[i]));
       const r = recipeNow(); fillSlot($('result'), r && { id: r.id, n: r.n });
       recipeButtons.forEach((b, i) => { const n = needs(RECIPES[i]); b.classList.toggle('no', tooBig(RECIPES[i]) || Object.keys(n).some(id => Bag.count(id) < n[id])); });
       const c = $('cursor'); c.hidden = !cur; c.replaceChildren(); if (cur) { const i = new Image(); i.src = ITEMS[cur.id].icon; i.alt = ''; c.append(i); if (cur.n > 1) { const s = document.createElement('span'); s.textContent = cur.n; c.append(s); } }
@@ -633,12 +812,12 @@
     }
     for (const ev of ['pointermove', 'pointerdown']) $('bag').addEventListener(ev, e => { $('cursor').style.transform = `translate(${e.clientX - 21}px,${e.clientY - 21}px)`; });
     $('bagclose').onclick = () => closeBag(); $('bag').addEventListener('pointerdown', e => { if (e.target === $('bag')) closeBag(); });
-    function openBag(n) {
-      if (mode !== 'play' || bagOpen) return; size = n; bagOpen = true; act = null; release(); letGo();
-      $('bagtitle').textContent = n === 3 ? 'Crafting table' : 'Inventory'; $('grid').style.setProperty('--n', n); $('bag').hidden = false; $('touch').hidden = true; note('Pick a recipe, or move items into the grid yourself.'); drawBag();
+    function openBag(n, box = null) {
+      if (mode !== 'play' || bagOpen) return; toggleMap(false); chest = box; $('store').hidden = !chest; $('craft').hidden = $('recipes').hidden = !!chest; if (chest) Sound.door(); size = n; bagOpen = true; act = null; release(); letGo();
+      $('bagtitle').textContent = chest ? 'Chest' : n === 3 ? 'Crafting table' : 'Inventory'; $('grid').style.setProperty('--n', n); $('bag').hidden = false; $('touch').hidden = true; note('Pick a recipe, or move items into the grid yourself.'); drawBag();
     }
     function closeBag(quiet) {
-      if (!bagOpen) return; if (cur) { const c = cur; cur = null; give(c.id, c.n); } emptyGrid(); drawBag(); $('bag').hidden = $('cursor').hidden = true; bagOpen = false;
+      if (!bagOpen) return; if (cur) { const c = cur; cur = null; give(c.id, c.n); } emptyGrid(); drawBag(); $('bag').hidden = $('cursor').hidden = true; bagOpen = false; chest = null;
       if (!quiet) { $('touch').hidden = !touchy; document.activeElement?.blur(); grab(); }
     }
 
@@ -707,13 +886,13 @@
       for (const f of falling) { f.age += dt; const k = Math.min(1, f.age / .9); f.t.quaternion.setFromAxisAngle(f.axis, k * k * 1.5).multiply(f.t.yaw); if (f.age > 1.8 && f.t.cut) f.t.gone = true; }
       falling = falling.filter(f => f.age <= 1.8);
       for (const s of animals) { s.mesh.position.set(s.x, land.height(s.x, s.z), s.z); s.mesh.rotation.set(0, s.a, s.dead ? Math.min(1, s.dead * 4) * 1.5 : 0); s.mesh.hurt(s.hurt > 0 || !!s.dead); s.mesh.legs.forEach((l, i) => { l.rotation.x = s.state === 'graze' ? 0 : Math.sin(s.walk + (i % 3 ? 3 : 0)) * .6; }); }
-      W.stuckAxe.visible = !gotAxe;
+      W.stuckAxe.visible = !gotAxe; W.redX.visible = !found.has('locket') && tut < 0; W.redX.position.set(redX.x + .5, land.height(redX.x + .5, redX.z + .5), redX.z + .5); W.redX.glint.scale.setScalar(.3 + Math.max(0, Math.sin(clock * 3)) * .5);
       W.spots.forEach((s, i) => { s.glint.visible = !looted.has(i) && playing; s.glint.scale.setScalar(.25 + Math.max(0, Math.sin(clock * 3 + i)) * .5); });
       for (const i of [...items, ...piles]) { i.mesh.position.y = land.height(i.x, i.z); i.mesh.glint.scale.setScalar(.15 + Math.max(0, Math.sin(clock * 2.6 + i.x)) * .5); i.mesh.glint.position.y = 1; }
 
       flameT -= dt; if (flameT <= 0) {
         flameT = .09; W.drawFlame(); const f = fuel / 100; if (f > 0 && mode === 'play' && !P.inside && Math.random() < .5) Sound.crackle(clamp(1 - Math.hypot(P.x, P.z) / 14, 0, 1));
-        W.fireLight.intensity = f > 0 ? (.8 + f * 1.7) * rand(.88, 1.08) * (1 - L * .75) : 0; W.candleLight.intensity = P.inside ? (.3 + candle * .65) * rand(.9, 1.06) * (1 - L * .4) : 0;
+        W.fireLight.intensity = f > 0 ? (.8 + f * 1.7) * rand(.88, 1.08) * (1 - L * .75) : 0; W.candleLight.intensity = P.inside ? (.25 + candle * .42) * rand(.92, 1.06) * (1 - L * .4) : 0;
       }
       W.flame.visible = fuel > 0; W.flame.scale.setScalar(.45 + fuel / 100 * .85); W.fireLight.distance = 10 + fuel * .11; W.glow.visible = candle > .15 && L < .6;
 
@@ -727,7 +906,7 @@
 
       // daylight, and a square sun and moon that cross the sky
       W.scene.fog.color.lerpColors(W.fogNight, W.fogDay, L); W.scene.fog.density = P.inside ? .01 : mode === 'title' ? .03 : .04 - L * .017;
-      W.sky.intensity = .62 + L * .45; W.moon.intensity = .42 + L * .5; W.moon.color.lerpColors(moonC, sunC, L);
+      W.sky.intensity = P.inside ? .5 + L * .15 : .62 + L * .45; W.moon.intensity = P.inside ? .12 : .42 + L * .5;     // no sun through the cabin roof W.moon.color.lerpColors(moonC, sunC, L);
       const sky = (disc, k) => { const a = clamp(k, 0, 1) * Math.PI; flat.set(Math.cos(a) * 45, 6 + Math.sin(a) * 34, -32); disc.position.copy(camera.position).add(flat); disc.lookAt(camera.position); };
       W.sunDisc.visible = !isNight() && !P.inside; W.moonDisc.visible = isNight() && !P.inside; sky(W.sunDisc, t / DAY); sky(W.moonDisc, (t - DAY) / NIGHT);
       if (!P.inside && playing) { const d = isNight() ? W.moonDisc : W.sunDisc; W.moon.position.copy(d.position).sub(camera.position); } else W.moon.position.set(-20, 30, 12);
@@ -735,8 +914,9 @@
       hurtFx = Math.max(health < 35 && mode === 'play' ? .35 : 0, hurtFx - dt * .8);
       post.time.value = clock % 100; post.fear.value = calm ? 0 : mode === 'play' ? fear : 0; post.hurt.value = hurtFx; post.day.value = L;
       if (scareT > 0) { scareT -= dt; const c = $('scare'); if (!calm) c.style.transform = `scale(${1.1 + (.75 - scareT) * .7}) translate(${rand(-2, 2)}%,${rand(-2, 2)}%)`; if (scareT <= 0) c.hidden = true; }
-      renderer.setRenderTarget(W.target); renderer.render(W.scene, camera); renderer.setRenderTarget(null); renderer.render(W.postScene, camera);
+      showPicture();
     }
+    function showPicture() { renderer.setRenderTarget(W.target); renderer.render(W.scene, camera); renderer.setRenderTarget(null); renderer.render(W.postScene, camera); }
     function resize() {
       const w = $('stage').clientWidth || 640, h = $('stage').clientHeight || 480, k = +$('res').value / Math.min(w, h), lw = Math.round(Math.min(w * k, 1000)), lh = Math.round(Math.min(h * k, 1000));
       renderer.setSize(lw, lh, false); W.target.setSize(lw, lh); post.size.value.set(lw, lh);
@@ -746,14 +926,14 @@
     new ResizeObserver(resize).observe($('stage')); loadSettings(); resize();
 
     let last = performance.now();
-    function frame(now) { const dt = clamp((now - last) / 1000, 0, .05); last = now; if (mode === 'play') tick(dt); else if (mode === 'sleep') sleepTick(dt); if (mode !== 'quit') draw(dt); requestAnimationFrame(frame); }
+    function frame(now) { const dt = clamp((now - last) / 1000, 0, .05); last = now; if (mode === 'play') tick(dt); else if (mode === 'sleep') sleepTick(dt); if (mode === 'scene') drawScene(dt); else if (mode !== 'quit') draw(dt); requestAnimationFrame(frame); }
 
     window.claude?.hot?.snapshot?.(() => (tut < 0 && (mode === 'play' || mode === 'pause') ? { save: snapshot() } : {}));
     const boot = d => { if (d?.save) store.set('save', JSON.stringify(d.save)); title(); requestAnimationFrame(frame); };
     window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
 
     // Handy for testing from the browser console: game.set({ t: 178 }), Bag.add('wool', 3)
-    window.game = { P, G, cam, camera, step: tick, drawHotbar, get animals() { return animals; }, land, cell: cellAhead, get placed() { return placed; }, get piles() { return piles; }, get info() { return { mode, tut, day, survived, t, fuel, candle, battery, stamina, health, light, gotAxe, home, sel, isNight: isNight(), bag: Bag.slots.filter(Boolean).map(s => s.n + ' ' + s.id).join(', ') }; },
+    window.game = { P, G, cam, camera, step: tick, drawHotbar, get animals() { return animals; }, get items() { return items; }, get quests() { return { found: [...found], side, rested, deaths, seen: [...seen] }; }, redX, skip: skipScene, next: nextShot, scene: playScene, seek: v => { film.s = v; }, get film() { return film && { i: film.i, s: film.s }; }, get earned() { return [...earned]; }, land, cell: cellAhead, get placed() { return placed; }, get piles() { return piles; }, get info() { return { mode, tut, day, survived, t, fuel, candle, battery, stamina, health, light, gotAxe, home, sel, isNight: isNight(), bag: Bag.slots.filter(Boolean).map(s => s.n + ' ' + s.id).join(', ') }; },
       set(o) { if ('t' in o) t = o.t; if ('fuel' in o) fuel = o.fuel; if ('candle' in o) candle = o.candle; if ('battery' in o) battery = o.battery; if ('health' in o) health = o.health; if ('light' in o) light = o.light; if ('survived' in o) survived = o.survived; } };
   }
 }

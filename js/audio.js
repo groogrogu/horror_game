@@ -89,6 +89,9 @@ const Sound = (() => {
     },
     dig: rock => { hiss(rock ? 2400 : 480, rock ? 4 : 1, 0.55, 0.07); tone(rock ? 'square' : 'triangle', rock ? 880 : 130, rock ? 620 : 70, rock ? 0.07 : 0.35, 0.07); },
     jump: () => hiss(620, 1, 0.12, 0.08),
+    award() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone('square', f, f, 0.05, i === 3 ? 0.5 : 0.14), i * 90)); },
+    engine: () => { tone('sawtooth', 62 + Math.random() * 8, 55, 0.09, 0.16, 0.03); hiss(180, 1, 0.12, 0.14, 'lowpass', 0.03); },
+    skid: () => hiss(2600, 6, 0.5, 1.3, 'bandpass', 0.05),
     twig: () => hiss(1300, 2, 0.4, 0.05),
     dawn() { [262, 330, 392, 523].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.13, 2.4, 0.3), i * 260)); },
   };
