@@ -116,7 +116,7 @@ const World = window.THREE && (() => {
     const ix = ground.geometry.index, pos = [], nor = [], uv = [], col = [], c = new T.Color(); ix.array.set(grassIndex);
     const face = (p, n, kind, y, x, z) => {
       const v = Math.abs(Math.sin(x * 12.9 + z * 78.2 + y * 37.7) * 43758.5) % 1;
-      c.set(kind === 'dirt' ? '#8a6746' : kind === 'stone' ? '#9a9fa2' : '#5a4a36').multiplyScalar((.82 + v * .25) * Math.max(.5, 1 + Math.min(0, y) * .05));
+      c.set({ dirt: '#8a6746', stone: '#9a9fa2', wood: n[1] ? '#c49a66' : '#6f5138', plank: '#c4935a' }[kind] || '#5a4a36').multiplyScalar((.82 + v * .25) * Math.max(.5, 1 + Math.min(0, y) * .05));
       for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...p[k]); nor.push(...n); uv.push([0, 1, 1, 0][k] * .5, [0, 0, 1, 1][k] * .5); col.push(c.r, c.g, c.b); }
     };
     for (const [key, cell] of terrain.cells) {
@@ -138,6 +138,7 @@ const World = window.THREE && (() => {
     const p = tuftMesh.geometry.attributes.position, per = p.array.length / tufts.length; p.array.set(tuftPos);
     tufts.forEach((t, i) => { if (terrain.cells.has(Math.floor(t.x) + ',' + Math.floor(t.z))) p.array.fill(0, i * per, i * per + per); }); p.needsUpdate = true;
   }
+  const redX = build([part(box(1.7, .08, .3), '#d8301f', 0, .05, 0, 0, Math.PI / 4), part(box(1.7, .08, .3), '#d8301f', 0, .05, 0, 0, -Math.PI / 4)]); scene.add(redX);
   const marker = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1.02, .04, 1.02)), new T.LineBasicMaterial({ color: '#ffffff', fog: false })); marker.visible = false; scene.add(marker);
 
   // ---------- landmarks ----------
@@ -365,6 +366,7 @@ const World = window.THREE && (() => {
     scene.add(m); return m;
   }
 
+  redX.glint = new T.Sprite(new T.SpriteMaterial({ map: glintTex, color: '#ff5a48', transparent: true, fog: false })); redX.glint.position.y = 1.4; redX.add(redX.glint);
   for (const s of spots) {                             // a yellow sparkle on places not searched yet
     s.glint = new T.Sprite(new T.SpriteMaterial({ map: glintTex, color: '#ffe27a', transparent: true, fog: false }));
     s.glint.position.set(s.x, s.inside ? 1.5 : 2.1, s.z); (s.inside ? room : scene).add(s.glint);
@@ -396,6 +398,7 @@ const World = window.THREE && (() => {
   // ---------- things you can place ----------
   const FURNITURE = {
     table: build([part(box(1, .9, 1), '#7a5535', 0, .45, 0), part(box(1.06, .14, 1.06), '#b98a55', 0, .92, 0), part(box(.9, .01, .05), '#4a3220', 0, 1, -.17), part(box(.9, .01, .05), '#4a3220', 0, 1, .17), part(box(.05, .01, .9), '#4a3220', -.17, 1, 0), part(box(.05, .01, .9), '#4a3220', .17, 1, 0), part(box(.1, .4, .02), '#aab4b8', .2, .5, .52), part(box(.34, .1, .02), '#5a3d28', -.2, .6, .52)]),
+    chest: build([part(box(.95, .55, .8), '#94632f', 0, .3, 0), part(box(.99, .28, .84), '#a8733c', 0, .7, 0), part(box(1.01, .05, .86), '#4a3220', 0, .57, 0), part(box(.99, .06, .84), '#4a3220', 0, .03, 0), part(box(.16, .24, .06), '#c3c9ca', 0, .57, -.44), part(box(.16, .24, .06), '#c3c9ca', 0, .57, .44)]),
     bed: build([part(box(1.05, .3, 2.1), '#8a6240', 0, .27, 0), part(box(1, .2, 1.4), '#a03329', 0, .5, -.32), part(box(1, .18, .65), '#e8e5da', 0, .5, .7), part(box(.75, .12, .4), '#ffffff', 0, .63, .76), ...[[-.45, .95], [.45, .95], [-.45, -.95], [.45, -.95]].map(([x, z]) => part(box(.14, .3, .14), '#5a3d28', x, .13, z))]),
   };
   function furniture(kind, x, z, a, inside) { const m = FURNITURE[kind].clone(); m.position.set(x + (inside ? ROOM_X : 0), 0, z); m.rotation.y = a; scene.add(m); return m; }
@@ -410,12 +413,43 @@ const World = window.THREE && (() => {
     if (handItem.material.map !== iconTex[id]) { handItem.material.map = iconTex[id]; handItem.material.needsUpdate = true; }
   }
 
+  // ---------- film sets for the cutscenes (hidden while playing) ----------
+  const films = new T.Group(); films.visible = false; scene.add(films);
+  const stageFloor = z => { const m = new T.Mesh(new T.PlaneGeometry(90, 170, 60, 110), ground.material); m.rotation.x = -Math.PI / 2; m.position.z = z; films.add(m); };
+  const prop = (mesh, x, y, z, a = 0, s = 1) => { mesh.position.set(x, y, z); mesh.rotation.set(0, a, 0); mesh.scale.setScalar(s); films.add(mesh); return mesh; };
+  stageFloor(ROAD); stageFloor(VILLAGE);
+  const tarmac = [part(new T.PlaneGeometry(7.4, 168, 8, 110), '#3b3e42', 0, .03, 0, -Math.PI / 2)];
+  for (let z = -80; z < 84; z += 6) tarmac.push(part(box(.18, .02, 2.6), '#b9b295', 0, .05, z));
+  prop(build(tarmac), 0, 0, ROAD);
+  for (let i = 0; i < 84; i++) { const s = i % 2 ? 1 : -1; prop(new T.Mesh(kinds[rnd() * kinds.length | 0], solid), s * range(6.5, 20), 0, ROAD - 82 + i * 2, rnd() * 6, range(.9, 1.3)); }
+  for (const [x, z, a] of [[-9, -5, .9], [9.5, -6, -.8], [0, -13, 0]]) prop(cabin.mesh.clone(), x, 0, VILLAGE + z, a);
+  for (let i = 0; i < 26; i++) { const a = i * .245 + 1.2; prop(new T.Mesh(kinds[4 + i % 3], solid), Math.sin(a) * range(17, 24), 0, VILLAGE + Math.cos(a) * range(17, 24), a, 1.1); }
+  prop(well.mesh.clone(), 0, 0, VILLAGE);
+  const shaft = [part(new T.CylinderGeometry(1.35, 1.35, 11, 11, 12, true), '#7d8385', 0, 5.2, 0), part(cyl(1.4, 1.4, .1, 11), '#16262c', 0, -.05, 0)];
+  for (let y = .6; y < 10; y += 1.1) shaft.push(part(new T.CylinderGeometry(1.33, 1.33, .07, 11, 1, true), '#3f4547', 0, y, 0));
+  prop(build(shaft), 0, 0, SHAFT);
+  const hole = prop(new T.Mesh(new T.CircleGeometry(1.35, 11), new T.MeshBasicMaterial({ color: '#a9b6bd', fog: false })), 0, 10.7, SHAFT); hole.rotation.set(Math.PI / 2, 0, 0);
+  for (const [x, z] of [[-.9, -.5], [.2, -1], [.95, -.2]]) { const h = prop(new T.Mesh(box(.42, .1, .5), new T.MeshBasicMaterial({ color: '#0b0d0e', fog: false })), x, 10.5, SHAFT + z); h.rotation.y = x; }
+  const ropeProp = prop(build([part(cyl(.035, .035, 10, 5), '#c9b184', 0, 5.6, 0)]), .25, 0, SHAFT);
+  const roadTruck = prop(truck.mesh.clone(), 0, 0, ROAD);
+  for (const x of [-.65, .65]) { const l = new T.Mesh(box(.4, .26, .06), new T.MeshBasicMaterial({ color: '#fff3c4', fog: false })); l.position.set(x, .95, 2.27); roadTruck.add(l); }
+  const girl = prop(build([
+    part(cyl(.13, .34, .62, 8), '#7f9bb5', 0, .56, 0), part(box(.11, .3, .11), '#d9b8a0', -.09, .15, 0), part(box(.11, .3, .11), '#d9b8a0', .09, .15, 0), part(box(.13, .08, .19), '#2b211c', -.09, .04, .03), part(box(.13, .08, .19), '#2b211c', .09, .04, .03),
+    part(box(.26, .26, .25), '#e2c2aa', 0, 1, 0), part(box(.31, .13, .3), '#2a1d18', 0, 1.13, -.02), part(box(.31, .36, .08), '#2a1d18', 0, .95, -.15), part(box(.04, .05, .02), '#1a1210', -.06, 1.01, .13), part(box(.04, .05, .02), '#1a1210', .06, 1.01, .13), part(box(.09, .02, .02), '#a8635a', 0, .92, .13),
+    part(box(.08, .34, .08), '#7f9bb5', -.2, .68, .03, 0, 0, -.25), part(box(.08, .34, .08), '#7f9bb5', .2, .68, .06, -.4, 0, .2), part(box(.1, .18, .08), '#b4503f', .24, .5, .18), part(box(.1, .1, .1), '#e6d3b4', .24, .64, .18),
+  ]), 0, 0, VILLAGE);
+  const villagers = [[-1.9, 1.2, 1.2, '#2d2a33'], [-1.1, 2.7, 2.4, '#3a2e28'], [.4, 3.1, 3.2, '#26302f'], [2.9, 2.5, -2.3, '#352a2a']].map(([x, z, a, coat]) => {
+    const m = build([part(cyl(.24, .42, 1.25, 7), coat, 0, .75, 0), part(box(.3, .32, .3), '#c49d84', 0, 1.55, 0), part(cyl(.34, .34, .05, 8), '#17171a', 0, 1.72, 0), part(cyl(.18, .2, .22, 8), '#17171a', 0, 1.84, 0), part(box(.12, .5, .12), coat, .4, 1.1, .14, -.7), part(box(.14, .06, .14), '#2a2a2a', .42, .98, .4)]);
+    const l = new T.Mesh(box(.14, .2, .14), new T.MeshBasicMaterial({ color: '#ffc46a', fog: false })); l.position.set(.42, .84, .4); m.add(l); m.home = { x, z, a }; return prop(m, x, 0, VILLAGE + z, a);
+  });
+  const ghost2 = ghost.clone(); ghost2.visible = false; scene.add(ghost2);
+
   // ---------- final picture: few colours, dither, grain ----------
   const target = new T.WebGLRenderTarget(320, 240, { minFilter: T.NearestFilter, magFilter: T.NearestFilter });
   const post = new T.ShaderMaterial({
-    uniforms: { t: { value: target.texture }, size: { value: new T.Vector2(320, 240) }, time: { value: 0 }, fear: { value: 0 }, hurt: { value: 0 }, bright: { value: 1.1 }, grain: { value: 1 }, day: { value: 0 } },
+    uniforms: { t: { value: target.texture }, size: { value: new T.Vector2(320, 240) }, time: { value: 0 }, fear: { value: 0 }, hurt: { value: 0 }, bright: { value: 1.1 }, grain: { value: 1 }, day: { value: 0 }, old: { value: 0 } },
     vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader: `uniform sampler2D t; uniform vec2 size; uniform float time, fear, hurt, bright, grain, day; varying vec2 u;
+    fragmentShader: `uniform sampler2D t; uniform vec2 size; uniform float time, fear, hurt, bright, grain, day, old; varying vec2 u;
       float h(vec2 p){ return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
       float b2(vec2 a){ a = floor(a); return fract(a.x / 2. + a.y * a.y * .75); }
       void main(){
@@ -425,6 +459,7 @@ const World = window.THREE && (() => {
         c += (h(px + fract(time) * 91.) - .5) * (.045 + .13 * fear) * grain;
         float d = length(u - .5);
         c *= 1. - smoothstep(.35, .85, d) * (.6 + .4 * fear) * (1. - .6 * day);
+        c = mix(c, vec3(dot(c, vec3(.35, .5, .15))) * vec3(1.35, 1.08, .74), old);
         c = mix(c, vec3(.45, .03, .02), hurt * smoothstep(.2, .75, d));
         float bay = b2(px * .5) * .25 + b2(px);
         gl_FragColor = vec4(floor(c * 31. + bay) / 31., 1.);
@@ -433,6 +468,6 @@ const World = window.THREE && (() => {
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), post); quad.frustumCulled = false;
   const postScene = new T.Scene(); postScene.add(quad);
 
-  return { T, scene, moon, fogDay, sunDisc, moonDisc, animal, furniture, hold, terrain, rebuildGround, marker, shadow, snap, target, post, postScene, zones, solids, trees, landmarks, spots, stumpAt, AXE, stuckAxe, heldAxe, torch, door, glow, flame, drawFlame, fireLight, candleLight, candleFlame, sky, fogNight, fogDawn,
+  return { T, films, ropeProp, roadTruck, wreck: truck.mesh, girl, villagers, ghost2, scene, moon, fogDay, sunDisc, moonDisc, animal, furniture, hold, terrain, rebuildGround, marker, redX, shadow, snap, target, post, postScene, zones, solids, trees, landmarks, spots, stumpAt, AXE, stuckAxe, heldAxe, torch, door, glow, flame, drawFlame, fireLight, candleLight, candleFlame, sky, fogNight, fogDawn,
     player, legL, legR, armL, armR, beam, beamCone, aura, ghost, ghostMat, faceMat, ghostLight, peek, pickup, canDrop, paintFace, segDist };
 })();

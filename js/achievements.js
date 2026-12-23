@@ -1,0 +1,25 @@
+// The achievements: name, what to do, and which item picture to show.
+// To add one: write a line here, then either give it a check in game.js (CHECKS) or call earn('its-id') where it happens.
+const ACHIEVEMENTS = {
+  wood:   { name: 'Getting Wood', task: 'Collect wood', icon: 'wood' },
+  table:  { name: 'Getting Crafty', task: 'Make a crafting table', icon: 'table' },
+  pick:   { name: 'Time to Mine', task: 'Make a pickaxe', icon: 'pick' },
+  stone:  { name: 'Stone Cold', task: 'Mine a block of stone', icon: 'stone' },
+  better: { name: 'Getting an Upgrade', task: 'Make a stone tool', icon: 'pick2' },
+  sword:  { name: 'Time to Strike', task: 'Make a sword', icon: 'sword' },
+  wool:   { name: 'Feeling Sheepish', task: 'Collect wool', icon: 'wool' },
+  cook:   { name: 'Campfire Cook', task: 'Cook meat at the campfire', icon: 'cooked' },
+  deer:   { name: 'Quick on Your Feet', task: 'Catch a deer', icon: 'raw' },
+  chest:  { name: 'Safe Keeping', task: 'Make a chest', icon: 'chest' },
+  bed:    { name: 'Sweet Dreams', task: 'Sleep through a night in a bed', icon: 'bed' },
+  deep:   { name: 'Rock Bottom', task: 'Dig all the way down to bedrock', icon: 'dirt' },
+  light:  { name: 'Lights On', task: 'Drive the ghost away with your flashlight', icon: 'battery' },
+  fight:  { name: 'Not Tonight', task: 'Drive the ghost away with a sword', icon: 'sword2' },
+  knock:  { name: 'Knock Knock', task: 'Hide in the cabin while she is at the door', icon: 'plank' },
+  night1: { name: 'First Light', task: 'Survive your first night', icon: 'food' },
+  quests: { name: 'Busy Hands', task: 'Finish all four side quests', icon: 'stick' },
+  road:   { name: 'Road Trip', task: 'Fix the truck and drive away', icon: 'battery' },
+  rest:   { name: 'Rest Now, Ada', task: 'Bring Ada everything she lost', icon: 'rope' },
+  ends:   { name: 'Every Ending', task: 'See all four endings', icon: 'bed' },
+  night5: { name: 'Sunrise', task: 'Survive five nights', icon: 'axe2' },
+};
