@@ -21,5 +21,7 @@ const ACHIEVEMENTS = {
   road:   { name: 'Road Trip', task: 'Fix the truck and drive away', icon: 'battery' },
   rest:   { name: 'Rest Now, Ada', task: 'Bring Ada everything she lost', icon: 'rope' },
   ends:   { name: 'Every Ending', task: 'See all four endings', icon: 'bed' },
+  village: { name: 'Not Alone', task: 'Find the village', icon: 'food' },
+  trade:  { name: 'Fair Deal', task: 'Trade with a villager', icon: 'emerald' },
   night5: { name: 'Sunrise', task: 'Survive five nights', icon: 'axe2' },
 };

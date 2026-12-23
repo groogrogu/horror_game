@@ -50,6 +50,12 @@ header{display:flex;justify-content:space-between;align-items:center}h2{margin:0
 #recipes button{min-height:38px;padding:2px 8px;font-size:19px;line-height:1;text-align:left;display:flex;gap:8px;align-items:center}
 #recipes button.no{opacity:.55}
 #recipes img{width:24px;height:24px;flex:none;image-rendering:pixelated}
+#trade{display:grid;gap:6px}
+#trade button{min-height:54px;padding:4px 10px;display:grid;grid-template-columns:34px 1fr 24px 34px 1fr auto;gap:8px;align-items:center;text-align:left;font-size:20px;line-height:1}
+#trade img{width:34px;height:34px;image-rendering:pixelated}
+#trade i{height:0;border:9px solid transparent;border-left:15px solid var(--dim);border-right:0}
+#trade small{font-size:17px;color:var(--dim)}
+#trade .no{opacity:.55}
 #bagnote{min-height:25px;color:#ffc08f}
 #main,#bar,#store{display:grid;grid-template-columns:repeat(9,minmax(0,1fr))}
 #cursor{position:fixed;left:0;top:0;width:42px;height:42px;pointer-events:none;z-index:5}#cursor img{width:100%;height:100%;image-rendering:pixelated}
@@ -66,9 +72,9 @@ header{display:flex;justify-content:space-between;align-items:center}h2{margin:0
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 #map{pointer-events:auto;cursor:pointer}
 #atlas{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
-#bigmap{width:min(92vw,calc(100vh - 120px),640px);aspect-ratio:1;border:3px solid #000;outline:1px solid #81908a;image-rendering:auto;margin-bottom:60px}
+#bigmap{width:min(94vw,calc(100vh - 100px),820px);aspect-ratio:1;border:3px solid #000;outline:1px solid #81908a;image-rendering:auto;margin-bottom:60px}
 .touchy #atlas{pointer-events:auto;z-index:3}
-.touchy #bigmap{width:min(96vw,calc(100vh - 14px),640px);margin-bottom:0}
+.touchy #bigmap{width:min(96vw,calc(100vh - 14px),820px);margin-bottom:0}
 #film{position:absolute;inset:0;border:solid #000;border-width:9vh 0 17vh;cursor:pointer}
 #sub{position:absolute;left:50%;top:100%;transform:translateX(-50%);width:min(94%,760px);height:17vh;display:grid;place-content:center;text-align:center;font-size:clamp(19px,2.6vh + 6px,28px);line-height:1.15}
 #skip{position:absolute;right:16px;top:12px}
@@ -94,5 +100,5 @@ select:focus-visible{outline:3px solid var(--ember)}
 #keys div{display:grid;grid-template-columns:150px 1fr}
 dt{color:#ffc08f}dd{color:var(--ink)}
 .touchy #prompt{bottom:276px}.touchy #act{bottom:262px}
-@media(max-width:520px){#hint{top:31%}#lesson{top:27%}#top{width:160px}#craft{grid-template-columns:auto 20px 48px minmax(0,1fr)}#grid{grid-template-columns:repeat(var(--n,2),38px)}#recipes{grid-template-columns:1fr 1fr}#recipes button{min-height:44px}#map{width:88px;height:88px}#pauseBtn{top:112px}#menu{background:#060a0ecc}}
+@media(max-width:520px){#hint{top:31%}#lesson{top:27%}#top{width:160px}#craft{grid-template-columns:auto 20px 48px minmax(0,1fr)}#grid{grid-template-columns:repeat(var(--n,2),38px)}#recipes{grid-template-columns:1fr 1fr}#trade button{grid-template-columns:30px 1fr 18px 30px 1fr;font-size:18px}#trade small{display:none}#recipes button{min-height:44px}#map{width:88px;height:88px}#pauseBtn{top:112px}#menu{background:#060a0ecc}}
 @media(max-height:480px){.touchy #prompt{bottom:auto;top:52%}.touchy #act{bottom:auto;top:50%}#panel{gap:10px}#stick{bottom:70px}#map{width:88px;height:88px}#pauseBtn{top:14px;right:118px}#t-hit,#t-use{bottom:66px}#t-run,#t-light{bottom:124px}#t-bag{right:178px;bottom:124px}#t-jump{right:178px;bottom:66px}.bar{line-height:.9}}

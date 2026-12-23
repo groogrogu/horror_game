@@ -53,6 +53,7 @@
     let items = [], animals = [], digging = null, placed = [], piles = [], falling = [], stumps = [], looted = new Set(), act = null;
     let fear = 0, hurtFx = 0, clock = 0, hintT = 0, stepT = 0, heartT = 0, walkT = 0, eventT = 20, flameT = 0, scareT = 0, knockT = 0, baaT = 6, prompt = '', peeked = false;
     let hitting = false, swing = 0, struck = false, moving = false, running = false, bagOpen = false, sleepT = 0, wakeUp = false, watched = false, lookedAround = 0, jumped = false;
+    let people = [], trader = null, sold = {};      // the village
     let found = new Set(), side = {}, rested = false, deaths = 0, fireKept = false, adaNext = false;      // quests
     let tut = -1, tutN = 0;               // tutorial step, or -1 in a real game
 
@@ -171,7 +172,7 @@
       return `${H % 12 || 12}:${String(m).padStart(2, '0')} ${H < 12 ? 'AM' : 'PM'}`;
     }
     const snapshot = () => ({
-      v: 2, day, survived, ended, t, fuel, candle, battery, stamina, health, gotAxe, home, found: [...found], side, rested, deaths, fireKept, sel, slots: Bag.slots, looted: [...looted], P: { ...P }, yaw: cam.yaw,
+      v: 2, day, survived, ended, t, fuel, candle, battery, stamina, health, gotAxe, home, found: [...found], sold, big: true, side, rested, deaths, fireKept, sel, slots: Bag.slots, looted: [...looted], P: { ...P }, yaw: cam.yaw,
       cut: W.trees.flatMap((x, i) => x.cut ? [[i, x.cutDay]] : []), placed: placed.map(({ kind, x, z, a, inside, slots }) => ({ kind, x, z, a, inside, slots })),
       piles: piles.map(({ x, z, slots }) => ({ x, z, slots })), animals: animals.filter(s => !s.dead).map(s => [s.kind, s.x, s.z]), land: [...land.cells].map(([k, c]) => [...k.split(',').map(Number), c.b, c.s]),
     });
@@ -197,7 +198,8 @@
       for (const [i, on] of list(d.cut)) { const x = W.trees[i]; if (x?.block) { x.cut = x.gone = x.block.off = true; x.cutDay = on; x.stump = W.stumpAt(x); } }
       list(d.placed).filter(o => ok(o) && ITEMS[o.kind]?.place).forEach(o => put(o.kind, o.x, o.z, o.a || 0, !!o.inside, o.slots));
       list(d.piles).filter(ok).forEach(o => addPile(o.x, o.z, list(o.slots)));
-      if (d.animals) { clearAnimals(); list(d.animals).slice(0, 40).forEach(([k, x, z]) => { if (Object.hasOwn(ANIMALS, k)) addAnimal(k, +x || 9, +z || 9); }); }
+      if (d.animals) { clearAnimals(); list(d.animals).slice(0, 120).forEach(([k, x, z]) => { if (Object.hasOwn(ANIMALS, k)) addAnimal(k, +x || 9, +z || 9); }); if (!d.big) fillAnimals(true); }
+      for (const k in d.sold || {}) if (/^[a-z]+\d$/.test(k)) sold[k] = clamp(d.sold[k] | 0, 0, STOCK);
       for (const [x, z, b, stack] of list(d.land)) if ([x, z, b].every(Number.isInteger) && Math.abs(x) <= HALF && Math.abs(z) <= HALF) land.set(x, z, { b: clamp(b, -land.MAX_DEPTH, 0), s: list(stack).filter(k => Object.hasOwn(ITEMS, k) && ITEMS[k].block).slice(0, 12) });
       G.t = isNight() ? 6 : 99; hint(`Day ${day}, ${clockText(t)}. Welcome back.`, 4); play();
     }
@@ -207,9 +209,9 @@
     let earned = new Set(); try { const list = JSON.parse(store.get('achievements')); if (Array.isArray(list)) earned = new Set(list.filter(id => Object.hasOwn(ACHIEVEMENTS, id))); } catch {}
     const has = id => Bag.count(id) > 0;
     const CHECKS = {                      // looked at while you play
-      wood: () => has('wood'), table: () => has('table'), pick: () => has('pick') || has('pick2'), stone: () => has('stone'), better: () => has('pick2') || has('axe2') || has('sword2'),
-      sword: () => has('sword') || has('sword2'), wool: () => has('wool'), cook: () => has('cooked'), chest: () => has('chest'),
-      deep: () => !P.inside && land.height(P.x, P.z) <= -land.MAX_DEPTH, knock: () => P.inside && G.state === 'wait', night1: () => survived >= 1, night5: () => survived >= GOAL,
+      wood: () => has('wood'), table: () => has('table'), pick: () => has('pick') || has('pick2'), stone: () => has('stone'), better: () => has('pick2') || has('axe2') || has('sword2') || has('sword3'),
+      sword: () => has('sword') || has('sword2') || has('sword3'), wool: () => has('wool'), cook: () => has('cooked'), chest: () => has('chest'),
+      village: () => !P.inside && dist(P.x, P.z, W.village.x, W.village.z) < W.village.r, deep: () => !P.inside && land.height(P.x, P.z) <= -land.MAX_DEPTH, knock: () => P.inside && G.state === 'wait', night1: () => survived >= 1, night5: () => survived >= GOAL,
     };
     function checkAwards() { for (const id in CHECKS) if (!earned.has(id) && CHECKS[id]()) earn(id); }
     const TOAST_SECONDS = 6, toasts = []; let toasting = false;
@@ -275,7 +277,7 @@
     }
     const redX = (() => {                 // the nearest open ground to the standing stones that can be dug
       const s = W.spots.find(o => o.name === 'the chest'); let best = null, bd = 99;
-      for (let x = -HALF + 3 | 0; x < HALF - 3; x++) for (let z = -HALF + 3 | 0; z < HALF - 3; z++) { const d = dist(x + .5, z + .5, s.x, s.z); if (d > 5 && d < bd && canDig(x + .5, z + .5) && !W.solids.some(o => !o.inside && dist(o.x, o.z, x + .5, z + .5) < o.r + 1.7)) { bd = d; best = { x, z }; } }
+      for (let x = -INNER + 3 | 0; x < INNER - 3; x++) for (let z = -INNER + 3 | 0; z < INNER - 3; z++) { const d = dist(x + .5, z + .5, s.x, s.z); if (d > 5 && d < bd && canDig(x + .5, z + .5) && !W.solids.some(o => !o.inside && dist(o.x, o.z, x + .5, z + .5) < o.r + 1.7)) { bd = d; best = { x, z }; } }
       return best;
     })();
     const graves = W.spots.find(s => s.name === 'the old graves'), truck = W.spots.find(s => s.name === 'the truck');
@@ -375,7 +377,7 @@
     function clearAnimals() { animals.forEach(s => W.scene.remove(s.mesh)); animals = []; }
     function reset() {
       day = 1; survived = 0; ended = false; rules = RULES(1); t = 0; fuel = 65; candle = battery = stamina = 1; tired = light = gotAxe = watched = false; health = 100; home = null; sel = 0; act = null; swing = 0;
-      found = new Set(); side = {}; rested = fireKept = false; deaths = 0;
+      sold = {}; settle(); found = new Set(); side = {}; rested = fireKept = false; deaths = 0;
       Bag.clear(); land.clear(); digging = null; looted = new Set(); fear = hurtFx = scareT = 0; W.peek.visible = false; $('scare').hidden = true; $('fade').style.opacity = 0; prompt = '';
       Object.assign(P, { x: 2.4, z: 3, y: 0, vy: 0, a: Math.PI, inside: false }); Object.assign(cam, { yaw: Math.PI * 1.15, pitch: .25, d: 4.6 }); Object.assign(G, { state: 'away', t: 99, burn: 0, alpha: 0 });
       for (const x of W.trees) regrow(x); falling = [];
@@ -386,7 +388,7 @@
     function regrow(x) { x.cut = x.gone = false; x.hits = 0; x.quaternion.copy(x.yaw); if (x.block) x.block.off = false; if (x.stump) { W.scene.remove(x.stump); x.stump = null; } }
     const nearestPlayer = (x, z) => P.inside ? 99 : dist(x, z, P.x, P.z);
     function morning(natural = true) {    // refills the forest
-      rules = RULES(day); looted = new Set(); watched = false; eventT = rand(15, 25);
+      rules = RULES(day); looted = new Set(); sold = {}; watched = false; eventT = rand(15, 25);
       if (G.state !== 'away') { G.state = 'flee'; G.t = 1; Sound.flee(); }
       for (const x of W.trees) if (x.cut && x.cutDay + 2 <= day && nearestPlayer(x.position.x, x.position.z) > 3 && !placed.some(o => !o.inside && dist(o.x, o.z, x.position.x, x.position.z) < 2.2) && !changed(x.position.x, x.position.z)) regrow(x);
       fillAnimals(); scatter();
@@ -399,6 +401,7 @@
       }
     }
     const changed = (x, z) => land.cells.has(cellOf(x) + ',' + cellOf(z));
+    const nearCamp = o => Math.max(Math.abs(o.x), Math.abs(o.z)) < INNER;
     function freeSpot(gap, reach = 34, from = 7) {
       for (let i = 0; i < 300; i++) {
         const x = rand(-reach, reach), z = rand(-reach, reach);
@@ -406,14 +409,17 @@
       }
       return { x: 9, z: 0 };
     }
-    function scatter() { for (const [kind, n] of [['wood', 6], ['battery', 4], ['food', 2]]) for (let i = items.filter(o => o.kind === kind && !o.dropped).length; i < n; i++) { const p = freeSpot(5); drop(kind, p.x, p.z).dropped = false; } }
+    function scatter() {                  // near the camp, and then in the forest further out
+      for (const far of [false, true]) for (const [kind, n] of [['wood', 6], ['battery', 4], ['food', 2]])
+        for (let i = items.filter(o => o.kind === kind && !o.dropped && nearCamp(o) !== far).length; i < n * (far ? 2 : 1); i++) { const p = far ? freeSpot(5, HALF - 4, 54) : freeSpot(5); drop(kind, p.x, p.z).dropped = false; }
+    }
     function drop(kind, x, z, n = 1) { const mesh = W.pickup(kind); mesh.position.set(x, 0, z); mesh.rotation.y = rand(0, 6); const o = { kind, x, z, n, mesh, dropped: true }; items.push(o); return o; }
     function addPile(x, z, slots) { const mesh = W.pickup('pack'); mesh.position.set(x, 0, z); piles.push({ x, z, slots, mesh }); }
     function hint(s, len = 5) { $('hint').textContent = s; hintT = len; }
 
     // ---------- animals ----------
-    function addAnimal(kind, x, z) { const p = x === undefined ? freeSpot(0, 32, 9) : { x, z }; animals.push({ kind, ...p, a: rand(0, 6), state: 'graze', t: rand(1, 5), hp: ANIMALS[kind].hp, walk: 0, hurt: 0, dead: 0, mesh: W.animal(kind) }); }
-    function fillAnimals() { for (const k in ANIMALS) for (let i = animals.filter(s => s.kind === k && !s.dead).length; i < ANIMALS[k].count; i++) addAnimal(k); }
+    function addAnimal(kind, x, z, far) { const p = far ? freeSpot(0, HALF - 6, 54) : x === undefined ? freeSpot(0, 32, 9) : { x, z }; animals.push({ kind, ...p, a: rand(0, 6), state: 'graze', t: rand(1, 5), hp: ANIMALS[kind].hp, walk: 0, hurt: 0, dead: 0, mesh: W.animal(kind) }); }
+    function fillAnimals(onlyFar) { for (const far of onlyFar ? [true] : [false, true]) for (const k in ANIMALS) for (let i = animals.filter(s => s.kind === k && !s.dead && nearCamp(s) !== far).length; i < ANIMALS[k].count; i++) addAnimal(k, undefined, undefined, far); }
     function animalTick(dt) {
       for (const s of animals) {
         const kind = ANIMALS[s.kind]; s.t -= dt; s.hurt = Math.max(0, s.hurt - dt); if (s.dead) { s.dead += dt; continue; }
@@ -429,6 +435,47 @@
       }
       animals = animals.filter(s => { if (s.dead > .9) { W.scene.remove(s.mesh); return false; } return true; });
       baaT -= dt; if (baaT <= 0) { baaT = rand(5, 12); const near = animals.filter(s => nearestPlayer(s.x, s.z) < 14); if (!isNight() && near.length) Sound.call(near[Math.random() * near.length | 0].kind); }
+    }
+
+    // ---------- villagers ----------
+    // By day they walk around the village square. At night they go home and shut the door.
+    function settle() {
+      if (!people.length) people = Object.keys(TRADERS).map((job, i) => ({ job, home: W.houses[i], mesh: W.person(job), talk: 0 }));
+      for (const p of people) Object.assign(p, { x: p.home.x, z: p.home.z, a: p.home.a, t: rand(0, 3), walking: false, walk: 0, indoors: false });
+    }
+    function villageTick(dt) {
+      for (const p of people) {
+        p.t -= dt; const near = nearestPlayer(p.x, p.z), hx = p.home.x - p.x, hz = p.home.z - p.z, late = isNight(); let v = 0;
+        if (p.indoors) { if (!late) { p.indoors = false; p.x = p.home.x; p.z = p.home.z; p.a = p.home.a; p.t = rand(1, 5); } continue; }
+        if (late) { if (Math.hypot(hx, hz) < .9 || t > DAY + 14) { if (near < 18) Sound.door(); p.indoors = true; if (trader === p) closeBag(); continue; } p.a = Math.atan2(hx, hz); v = 2.4; }
+        else if (near < 3.2) { p.walking = false; p.t = 1.5; const want = Math.atan2(P.x - p.x, P.z - p.z); p.a += Math.atan2(Math.sin(want - p.a), Math.cos(want - p.a)) * Math.min(1, dt * 6); }
+        else {
+          if (p.t <= 0) { p.walking = !p.walking; p.t = p.walking ? rand(3, 7) : rand(1, 4); p.a = rand(0, 6.283); }
+          const cx = W.village.x - p.x, cz = W.village.z - p.z; if (p.walking && Math.hypot(cx, cz) > 8.5) p.a = Math.atan2(cx, cz) + Math.sin(p.walk) * .3;
+          v = p.walking ? 1.1 : 0;
+        }
+        p.moving = v > 0; if (!v) continue;
+        const ox = p.x, oz = p.z, stood = land.height(ox, oz); p.x += Math.sin(p.a) * v * dt; p.z += Math.cos(p.a) * v * dt; p.walk += v * dt * 4.5;
+        for (const b of W.solids) { if (b.off || b.inside) continue; const d = dist(p.x, p.z, b.x, b.z), r = b.r + .4; if (d < r && d > 0) { const nx = (p.x - b.x) / d, nz = (p.z - b.z) / d; p.x = b.x + nx * r - nz * v * dt; p.z = b.z + nz * r + nx * v * dt; p.a += dt * 2; } }   // slide around things
+        if (land.height(p.x, p.z) > stood + .1 || land.height(p.x, p.z) < stood - .1) { p.x = ox; p.z = oz; p.a += 2; }
+      }
+    }
+    const nearPerson = () => P.inside ? null : people.filter(p => !p.indoors && dist(P.x, P.z, p.x, p.z) < 2.6).sort((a, b) => dist(P.x, P.z, a.x, a.z) - dist(P.x, P.z, b.x, b.z))[0];
+    function talk(p) { Sound.greet(); openBag(2, null, p); const l = TRADERS[p.job].lines; note(`"${l[p.talk++ % l.length]}"`); }
+    const left = (p, i) => STOCK - (sold[p.job + i] || 0);
+    function trade(i) {
+      const [a, n, b, m] = TRADERS[trader.job].trades[i];
+      if (left(trader, i) < 1) { note('Sold out. Come back tomorrow.'); return; }
+      if (Bag.count(a) < n) { note(`You need ${many(n, a).toLowerCase()} for that.`); return; }
+      Bag.take(a, n); give(b, m); sold[trader.job + i] = (sold[trader.job + i] || 0) + 1; Sound.deal(); earn('trade'); note(`You got ${many(m, b).toLowerCase()}.`); drawBag();
+    }
+    const many = (n, id) => `${n} ${ITEMS[id].name}${id === 'emerald' && n > 1 ? 's' : ''}`;
+    function drawTrades() {
+      const pic = id => { const i = new Image(); i.src = ITEMS[id].icon; i.alt = ''; return i; }, text = (tag, s) => { const e = document.createElement(tag); e.textContent = s; return e; };
+      $('trade').replaceChildren(...TRADERS[trader.job].trades.map(([a, n, b, m], i) => {
+        const e = document.createElement('button'), rest = left(trader, i); e.type = 'button'; e.className = rest < 1 || Bag.count(a) < n ? 'no' : ''; e.onclick = () => trade(i);
+        e.append(pic(a), text('span', many(n, a)), text('i', ''), pic(b), text('span', many(m, b)), text('small', rest < 1 ? 'Sold out' : `${rest} left`)); return e;
+      }));
     }
 
     // ---------- hitting things ----------
@@ -453,7 +500,7 @@
       return { x, z, ok, under: x === cellOf(P.x) && z === cellOf(P.z) };
     }
     function canDig(mx, mz) {
-      return Math.max(Math.abs(mx), Math.abs(mz)) < HALF - 2 && Math.hypot(mx, mz) > 3.8 && dist(mx, mz, W.door.x, W.door.z) > 2.2 && !W.solids.some(s => !s.off && !s.inside && dist(s.x, s.z, mx, mz) < s.r + .6) && !W.trees.some(t => t.block && !t.gone && dist(t.position.x, t.position.z, mx, mz) < .9);
+      return Math.max(Math.abs(mx), Math.abs(mz)) < HALF - 2 && Math.hypot(mx, mz) > 3.8 && dist(mx, mz, W.village.x, W.village.z) > 9.5 && dist(mx, mz, W.door.x, W.door.z) > 2.2 && !W.solids.some(s => !s.off && !s.inside && dist(s.x, s.z, mx, mz) < s.r + .6) && !W.trees.some(t => t.block && !t.gone && dist(t.position.x, t.position.z, mx, mz) < .9);
     }
     function strike() {
       const g = target(), t0 = tool();
@@ -524,6 +571,7 @@
       const h = held()?.id, block = ITEMS[h]?.block && !P.inside, o = nearPlaced(block);
       if (nearDoor()) return [P.inside ? 'go outside' : 'hide in the cabin', useDoor];
       if (tut < 0 && !P.inside && !rested && ready('ada') && G.state !== 'peace' && dist(P.x, P.z, graves.x, graves.z) < 3.2) return ["leave Ada's things at the grave", layToRest];
+      const who = nearPerson(); if (who) return [`trade with the ${TRADERS[who.job].name.toLowerCase()}`, () => talk(who)];
       if (ITEMS[h]?.place) return [`place the ${ITEMS[h].name.toLowerCase()}`, place];
       if (nearFire() && h === 'raw') return ['cook the meat', cook];
       if (ITEMS[h]?.heal && health < 100) return [`eat the ${ITEMS[h].name.toLowerCase()}`, () => eat(h)];
@@ -684,7 +732,7 @@
         if (before < DAY && t >= DAY) { G.state = 'away'; G.t = rand(5, 9); fireKept = fuel > 0; if (!rested) Sound.moan(); save(); }
         if (!rested && !watched && day > 1 && t > 70 && t < 130 && !P.inside && G.state === 'away') { watched = true; appear(20); G.state = 'watch'; G.t = 5; }
       }
-      playerTick(dt); searchTick(dt); animalTick(dt);
+      playerTick(dt); searchTick(dt); animalTick(dt); villageTick(dt);
       if (light) { battery = Math.max(0, battery - dt / 45); if (!battery) { light = false; Sound.click(); hint('The flashlight died. Hold a battery and use it.', 3); } }
       if (fuel <= 0) fireKept = false;
       const was = fuel; fuel = Math.max(0, fuel - (isNight() ? rules.fireBurn : .15) * dt);
@@ -726,25 +774,27 @@
     function toggleMap(on = $('atlas').hidden) { $('atlas').hidden = !on; }
     $('map').addEventListener('click', () => mode === 'play' && toggleMap()); $('atlas').addEventListener('click', () => toggleMap(false));
     function drawMap(m, big) {            // the same drawing for the small map and the large one
-      m.setTransform(big ? 8 : 1, 0, 0, big ? 8 : 1, 0, 0);
-      const snap = v => big ? v : v | 0, at = v => snap(40 + v / HALF * 37), dot = (x, z, size, c) => { m.fillStyle = c; const s = big ? size * .62 : size; m.fillRect(snap(at(x) - s / 2), snap(at(z) - s / 2), s, s); };
+      m.setTransform(big ? 10 : 1, 0, 0, big ? 10 : 1, 0, 0);
+      // the large map shows the whole world, the small one shows the part around you
+      const px = P.inside ? W.door.x : P.x, pz = P.inside ? W.door.z : P.z, room = HALF - INNER, mx = big ? 0 : clamp(px, -room, room), mz = big ? 0 : clamp(pz, -room, room), span = big ? HALF : INNER, unit = big ? .7 : 1;
+      const snap = v => big ? v : v | 0, ax = v => snap(40 + (v - mx) / span * 37), az = v => snap(40 + (v - mz) / span * 37), dot = (x, z, size, c) => { m.fillStyle = c; const s = big ? size * .5 : size; m.fillRect(snap(ax(x) - s / 2), snap(az(z) - s / 2), s, s); };
       m.fillStyle = '#19231f'; m.fillRect(0, 0, 80, 80); m.fillStyle = '#2f4237';
-      for (const x of W.trees) if (!x.cut && Math.abs(x.position.x) < HALF && Math.abs(x.position.z) < HALF) m.fillRect(at(x.position.x), at(x.position.z), 1, 1);
-      for (const [k, c] of land.cells) { const [x, z] = k.split(',').map(Number), top = c.s[c.s.length - 1]; m.fillStyle = { wood: '#8a6540', plank: '#c4935a', dirt: '#7f5e40', stone: '#a0a5a7' }[top] || '#0b1010'; m.fillRect(at(x), at(z), 1, 1); }
-      for (const l of W.landmarks) dot(l.x, l.z, l.name === 'Cabin' ? 6 : 3, l.name === 'Cabin' ? '#ffd48a' : W.spots.some((s, i) => !looted.has(i) && !s.inside && dist(s.x, s.z, l.x, l.z) < 1) ? '#d9c25a' : '#77827c');
+      for (const x of W.trees) if (!x.cut && Math.abs(x.position.x) < HALF && Math.abs(x.position.z) < HALF) m.fillRect(ax(x.position.x), az(x.position.z), unit, unit);
+      for (const [k, c] of land.cells) { const [x, z] = k.split(',').map(Number), top = c.s[c.s.length - 1]; m.fillStyle = { wood: '#8a6540', plank: '#c4935a', dirt: '#7f5e40', stone: '#a0a5a7' }[top] || '#0b1010'; m.fillRect(ax(x), az(z), unit, unit); }
+      for (const l of W.landmarks) if (l.name === 'Village') { for (const h of W.houses) dot(h.x - Math.sin(h.a) * 3, h.z - Math.cos(h.a) * 3, 5, '#d08a5a'); } else dot(l.x, l.z, l.name === 'Cabin' ? 6 : 3, l.name === 'Cabin' ? '#ffd48a' : W.spots.some((s, i) => !looted.has(i) && !s.inside && dist(s.x, s.z, l.x, l.z) < 1) ? '#d9c25a' : '#77827c');
       for (const s of animals) dot(s.x, s.z, 2, { sheep: '#ffffff', cow: '#a5714c', pig: '#e8a49b', chicken: '#e8d9a0', deer: '#c08a55' }[s.kind]);
+      for (const p of people) if (!p.indoors) dot(p.x, p.z, 2, '#5fe08f');
       for (const o of placed) if (!o.inside) dot(o.x, o.z, 3, { bed: '#e0584a', chest: '#ffb14a' }[o.kind] || '#b98a55');
       for (const o of piles) { dot(o.x, o.z, 6, '#000'); dot(o.x, o.z, 4, '#ffe27a'); }
-      const showX = !found.has('locket') && tut < 0; if (showX) { const x = at(redX.x + .5), z = at(redX.z + .5); m.fillStyle = '#ff5a48'; for (const [a, b] of [[0, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]]) m.fillRect(x + a, z + b, 1, 1); }
+      const showX = !found.has('locket') && tut < 0; if (showX) { const x = ax(redX.x + .5), z = az(redX.z + .5); m.fillStyle = '#ff5a48'; for (const [a, b] of [[0, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]]) m.fillRect(x + a * unit, z + b * unit, unit, unit); }
       dot(0, 0, 5, fuel > 0 ? '#ff8b3d' : '#5b4a40');
-      const px = P.inside ? W.door.x : P.x, pz = P.inside ? W.door.z : P.z;
       if (!big) { dot(px, pz, 4, '#ffffff'); if (!P.inside) dot(px + Math.sin(cam.yaw) * 3.2, pz + Math.cos(cam.yaw) * 3.2, 2, '#ffffff'); return; }
-      m.save(); m.translate(at(px), at(pz)); m.rotate(-cam.yaw); m.fillStyle = '#fff'; m.strokeStyle = '#000'; m.lineWidth = .4; m.beginPath(); m.moveTo(0, 2.4); m.lineTo(1.5, -1.5); m.lineTo(0, -.7); m.lineTo(-1.5, -1.5); m.closePath(); m.fill(); m.stroke(); m.restore();
+      m.save(); m.translate(ax(px), az(pz)); m.rotate(-cam.yaw); m.fillStyle = '#fff'; m.strokeStyle = '#000'; m.lineWidth = .4; m.beginPath(); m.moveTo(0, 2.4); m.lineTo(1.5, -1.5); m.lineTo(0, -.7); m.lineTo(-1.5, -1.5); m.closePath(); m.fill(); m.stroke(); m.restore();
       m.setTransform(1, 0, 0, 1, 0, 0); m.font = '26px VT323, monospace'; m.textAlign = 'center'; m.lineWidth = 5; m.strokeStyle = '#0a1016'; m.lineJoin = 'round';
-      const label = (s, x, z, c = '#dfe3d6', dy = 38) => { const X = clamp(at(x) * 8, 50, 590), Z = at(z) * 8 + dy; m.strokeText(s, X, Z); m.fillStyle = c; m.fillText(s, X, Z); };
+      const label = (s, x, z, c = '#dfe3d6', dy = 32) => { const X = clamp(ax(x) * 10, 50, 750), Z = az(z) * 10 + dy; m.strokeText(s, X, Z); m.fillStyle = c; m.fillText(s, X, Z); };
       for (const l of W.landmarks) label(l.name, l.x, l.z); label('Campfire', 0, 0, '#ffb27a');
       for (const o of placed) if (!o.inside && o.kind !== 'table') label(o.kind === 'bed' ? 'Bed' : 'Chest', o.x, o.z, '#ffc08f', 28); for (const o of piles) label('Your things', o.x, o.z, '#ffe27a');
-      label('You', px, pz, '#ffffff', -24); m.textAlign = 'left'; m.fillStyle = '#b9c2ba'; m.fillText(touchy ? 'Tap to close' : 'M to close', 14, 626);
+      label('You', px, pz, '#ffffff', -24); m.textAlign = 'left'; m.fillStyle = '#b9c2ba'; m.fillText(touchy ? 'Tap to close' : 'M to close', 14, 786);
     }
 
     // ---------- inventory and crafting ----------
@@ -805,6 +855,7 @@
     function drawBag() {
       bagSlots.forEach((b, i) => fillSlot(b, Bag.slots[i])); gridSlots.forEach((b, i) => { b.hidden = i >= size * size; fillSlot(b, grid[i]); });
       if (chest) chestSlots.forEach((b, i) => fillSlot(b, chest.slots[i]));
+      if (trader) drawTrades();
       const r = recipeNow(); fillSlot($('result'), r && { id: r.id, n: r.n });
       recipeButtons.forEach((b, i) => { const n = needs(RECIPES[i]); b.classList.toggle('no', tooBig(RECIPES[i]) || Object.keys(n).some(id => Bag.count(id) < n[id])); });
       const c = $('cursor'); c.hidden = !cur; c.replaceChildren(); if (cur) { const i = new Image(); i.src = ITEMS[cur.id].icon; i.alt = ''; c.append(i); if (cur.n > 1) { const s = document.createElement('span'); s.textContent = cur.n; c.append(s); } }
@@ -812,12 +863,12 @@
     }
     for (const ev of ['pointermove', 'pointerdown']) $('bag').addEventListener(ev, e => { $('cursor').style.transform = `translate(${e.clientX - 21}px,${e.clientY - 21}px)`; });
     $('bagclose').onclick = () => closeBag(); $('bag').addEventListener('pointerdown', e => { if (e.target === $('bag')) closeBag(); });
-    function openBag(n, box = null) {
-      if (mode !== 'play' || bagOpen) return; toggleMap(false); chest = box; $('store').hidden = !chest; $('craft').hidden = $('recipes').hidden = !!chest; if (chest) Sound.door(); size = n; bagOpen = true; act = null; release(); letGo();
-      $('bagtitle').textContent = chest ? 'Chest' : n === 3 ? 'Crafting table' : 'Inventory'; $('grid').style.setProperty('--n', n); $('bag').hidden = false; $('touch').hidden = true; note('Pick a recipe, or move items into the grid yourself.'); drawBag();
+    function openBag(n, box = null, who = null) {
+      if (mode !== 'play' || bagOpen) return; toggleMap(false); chest = box; trader = who; $('store').hidden = !chest; $('trade').hidden = !who; $('grid').hidden = $('arrow').hidden = $('result').hidden = !!who; $('craft').hidden = !!chest; $('recipes').hidden = !!(chest || who); if (chest) Sound.door(); size = n; bagOpen = true; act = null; release(); letGo();
+      $('bagtitle').textContent = who ? TRADERS[who.job].name : chest ? 'Chest' : n === 3 ? 'Crafting table' : 'Inventory'; $('grid').style.setProperty('--n', n); $('bag').hidden = false; $('touch').hidden = true; note('Pick a recipe, or move items into the grid yourself.'); drawBag();
     }
     function closeBag(quiet) {
-      if (!bagOpen) return; if (cur) { const c = cur; cur = null; give(c.id, c.n); } emptyGrid(); drawBag(); $('bag').hidden = $('cursor').hidden = true; bagOpen = false; chest = null;
+      if (!bagOpen) return; if (cur) { const c = cur; cur = null; give(c.id, c.n); } emptyGrid(); drawBag(); $('bag').hidden = $('cursor').hidden = true; bagOpen = false; chest = trader = null;
       if (!quiet) { $('touch').hidden = !touchy; document.activeElement?.blur(); grab(); }
     }
 
@@ -881,7 +932,8 @@
       W.marker.visible = !!aim?.ok; if (aim) W.marker.position.set(aim.x + .5, land.height(aim.x + .5, aim.z + .5) + .04, aim.z + .5);
       aimCamera(dt); W.player.visible = cam.d > 1.1 || !playing;
       const h = playing ? held()?.id : null; W.heldAxe.visible = h === 'axe'; W.hold(h && h !== 'axe' ? h : null);
-      for (const x of W.trees) x.visible = !x.gone && !(playing && camera.position.y > 2.7 && dist(x.position.x, x.position.z, camera.position.x, camera.position.z) < 2.3);
+      for (const p of people) { p.mesh.visible = !p.indoors; p.mesh.position.set(p.x, land.height(p.x, p.z), p.z); p.mesh.rotation.y = p.a; p.mesh.legs.forEach((l, i) => { l.rotation.x = p.moving ? Math.sin(p.walk + i * Math.PI) * .6 : 0; }); }
+      for (const x of W.trees) x.visible = !x.gone && dist(x.position.x, x.position.z, camera.position.x, camera.position.z) < 80 && !(playing && camera.position.y > 2.7 && dist(x.position.x, x.position.z, camera.position.x, camera.position.z) < 2.3);
 
       for (const f of falling) { f.age += dt; const k = Math.min(1, f.age / .9); f.t.quaternion.setFromAxisAngle(f.axis, k * k * 1.5).multiply(f.t.yaw); if (f.age > 1.8 && f.t.cut) f.t.gone = true; }
       falling = falling.filter(f => f.age <= 1.8);
@@ -906,7 +958,8 @@
 
       // daylight, and a square sun and moon that cross the sky
       W.scene.fog.color.lerpColors(W.fogNight, W.fogDay, L); W.scene.fog.density = P.inside ? .01 : mode === 'title' ? .03 : .04 - L * .017;
-      W.sky.intensity = P.inside ? .5 + L * .15 : .62 + L * .45; W.moon.intensity = P.inside ? .12 : .42 + L * .5;     // no sun through the cabin roof W.moon.color.lerpColors(moonC, sunC, L);
+      W.sky.intensity = P.inside ? .5 + L * .15 : .62 + L * .45; W.moon.intensity = P.inside ? .12 : .42 + L * .5;     // no sun through the cabin roof
+      W.moon.color.lerpColors(moonC, sunC, L); W.lamps.visible = L < .6;
       const sky = (disc, k) => { const a = clamp(k, 0, 1) * Math.PI; flat.set(Math.cos(a) * 45, 6 + Math.sin(a) * 34, -32); disc.position.copy(camera.position).add(flat); disc.lookAt(camera.position); };
       W.sunDisc.visible = !isNight() && !P.inside; W.moonDisc.visible = isNight() && !P.inside; sky(W.sunDisc, t / DAY); sky(W.moonDisc, (t - DAY) / NIGHT);
       if (!P.inside && playing) { const d = isNight() ? W.moonDisc : W.sunDisc; W.moon.position.copy(d.position).sub(camera.position); } else W.moon.position.set(-20, 30, 12);
@@ -933,7 +986,7 @@
     window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
 
     // Handy for testing from the browser console: game.set({ t: 178 }), Bag.add('wool', 3)
-    window.game = { P, G, cam, camera, step: tick, drawHotbar, get animals() { return animals; }, get items() { return items; }, get quests() { return { found: [...found], side, rested, deaths, seen: [...seen] }; }, redX, skip: skipScene, next: nextShot, scene: playScene, seek: v => { film.s = v; }, get film() { return film && { i: film.i, s: film.s }; }, get earned() { return [...earned]; }, land, cell: cellAhead, get placed() { return placed; }, get piles() { return piles; }, get info() { return { mode, tut, day, survived, t, fuel, candle, battery, stamina, health, light, gotAxe, home, sel, isNight: isNight(), bag: Bag.slots.filter(Boolean).map(s => s.n + ' ' + s.id).join(', ') }; },
+    window.game = { P, G, cam, camera, step: tick, drawHotbar, get animals() { return animals; }, get items() { return items; }, get quests() { return { found: [...found], side, rested, deaths, seen: [...seen] }; }, redX, skip: skipScene, next: nextShot, scene: playScene, seek: v => { film.s = v; }, get film() { return film && { i: film.i, s: film.s }; }, get earned() { return [...earned]; }, land, cell: cellAhead, get people() { return people; }, get sold() { return sold; }, get placed() { return placed; }, get piles() { return piles; }, get info() { return { mode, tut, day, survived, t, fuel, candle, battery, stamina, health, light, gotAxe, home, sel, isNight: isNight(), bag: Bag.slots.filter(Boolean).map(s => s.n + ' ' + s.id).join(', ') }; },
       set(o) { if ('t' in o) t = o.t; if ('fuel' in o) fuel = o.fuel; if ('candle' in o) candle = o.candle; if ('battery' in o) battery = o.battery; if ('health' in o) health = o.health; if ('light' in o) light = o.light; if ('survived' in o) survived = o.survived; } };
   }
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Super Deep Seek</title>
-<meta name="claude:search" content="A 3D survival horror game in the browser with a retro PS1 look and a third-person camera, similar to Minecraft survival. By day the player chops trees, digs for stone, hunts animals, searches cars and tents, and crafts tools, swords and a bed from an inventory grid. At night a ghost hunts them, and they use a flashlight, a campfire, a cabin or sleep. Has quests, cutscenes, four endings, achievements, a tutorial, saving, settings and optional jumpscares. Plays with mouse and keyboard or touch.">
+<meta name="claude:search" content="A 3D survival horror game in the browser with a retro PS1 look and a third-person camera, similar to Minecraft survival. By day the player chops trees, digs for stone, hunts animals, searches cars and tents, and crafts tools, swords and a bed from an inventory grid. At night a ghost hunts them, and they use a flashlight, a campfire, a cabin or sleep. A village has villagers who trade for emeralds. Has quests, cutscenes, four endings, achievements, a tutorial, saving, settings and optional jumpscares. Plays with mouse and keyboard or touch.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jacquard+12&family=VT323&display=swap">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -48,12 +48,13 @@
         <p id="bagnote" role="status"></p>
       </div>
       <div id="recipes"></div>
+      <div id="trade" hidden></div>
       <div id="store" hidden></div>
       <div id="main"></div>
       <div id="bar"></div>
     </div>
   </section>
-  <section id="atlas" hidden><canvas id="bigmap" width="640" height="640" aria-label="Large map"></canvas></section>
+  <section id="atlas" hidden><canvas id="bigmap" width="800" height="800" aria-label="Large map"></canvas></section>
 
   <section id="film" hidden>
     <p id="sub" role="status"></p>
@@ -110,6 +111,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/scenes.js"></script>
+<script src="js/village.js"></script>
 <script src="js/world.js"></script>
 <script src="js/items.js"></script>
 <script src="js/quests.js"></script>

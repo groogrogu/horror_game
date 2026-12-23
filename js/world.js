@@ -1,6 +1,8 @@
 // Items, rules and controls are in items.js and game.js.
 // Builds the forest, the cabin, the characters and the PS1 look.
-const CELL = 15, CELLS = 5, HALF = CELL * CELLS / 2;   // 5 x 5 areas, each with its own fixed camera
+const CELL = 15, CELLS = 5, INNER = CELL * CELLS / 2;  // the first forest around the campfire: 5 x 5 areas
+const HALF = 75;                                       // the whole world goes from -HALF to HALF
+const GROUND = 180;                                    // size of the grass, a little larger than the world
 const ROOM = { x: 4.6, z: 3.8, h: 3.7, door: { x: 3.7, z: 1 }, bed: { x: -3.5, z: -2.2 }, table: { x: 2.9, z: -2.8 } };   // half width, half depth, height
 const ROOM_X = 200;                                    // the cabin interior sits far away from the forest
 
@@ -86,12 +88,12 @@ const World = window.THREE && (() => {
   const zoneAt = (c, r) => zones[r * CELLS + c];
 
   // ---------- ground ----------
-  const ground = new T.Mesh(new T.PlaneGeometry(130, 130, 130, 130),
+  const ground = new T.Mesh(new T.PlaneGeometry(GROUND, GROUND, GROUND, GROUND),
     ps1(new T.MeshPhongMaterial({ shininess: 0, map: tex(64, (g, n) => {
       const cs = ['#3b4634', '#434a36', '#353f31', '#4b4a37', '#3e3b2d', '#46523a'];
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { g.fillStyle = cs[rnd() * cs.length | 0]; g.fillRect(x, y, 1, 1); }
       for (let i = 0; i < 45; i++) { g.fillStyle = rnd() < .5 ? '#5f5136' : '#252d25'; g.fillRect(rnd() * n, rnd() * n, 3, 1); }
-    }, 36) })));
+    }, 50) })));
   ground.rotation.x = -Math.PI / 2; scene.add(ground);
 
   // Digging. The ground is made of 1 m squares. A changed square remembers how deep it was dug (b, 0 or less)
@@ -120,7 +122,7 @@ const World = window.THREE && (() => {
       for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...p[k]); nor.push(...n); uv.push([0, 1, 1, 0][k] * .5, [0, 0, 1, 1][k] * .5); col.push(c.r, c.g, c.b); }
     };
     for (const [key, cell] of terrain.cells) {
-      const [x, z] = key.split(',').map(Number), h = cell.b + cell.s.length, at = 6 * ((z + 65) * 130 + x + 65); ix.array.fill(ix.array[at], at, at + 6);
+      const [x, z] = key.split(',').map(Number), h = cell.b + cell.s.length, at = 6 * ((z + GROUND / 2) * GROUND + x + GROUND / 2); ix.array.fill(ix.array[at], at, at + 6);
       face([[x, h, z + 1], [x + 1, h, z + 1], [x + 1, h, z], [x, h, z]], [0, 1, 0], terrain.top(x, z) || 'floor', h, x, z);
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const other = terrain.get(x + dx, z + dz), oh = other ? other.b + other.s.length : 0;
@@ -147,11 +149,13 @@ const World = window.THREE && (() => {
   const keepClear = [{ x: 0, z: 0, r: 7 }];
   const landmarks = [];
   function landmark(c, r, name, size, parts, bumps, push = 3.2) {
-    const q = zoneAt(c, r), x = q.x - Math.sin(q.a) * push, z = q.z - Math.cos(q.a) * push;
-    const m = build(parts); m.position.set(x, 0, z); m.rotation.y = q.a; scene.add(m);
-    const at = (lx, lz) => ({ x: x + lx * Math.cos(q.a) + lz * Math.sin(q.a), z: z - lx * Math.sin(q.a) + lz * Math.cos(q.a) });
+    const q = zoneAt(c, r); return landmarkAt(q.x - Math.sin(q.a) * push, q.z - Math.cos(q.a) * push, q.a, name, size, parts, bumps);
+  }
+  function landmarkAt(x, z, a, name, size, parts, bumps) {
+    const m = build(parts); m.position.set(x, 0, z); m.rotation.y = a; scene.add(m);
+    const at = (lx, lz) => ({ x: x + lx * Math.cos(a) + lz * Math.sin(a), z: z - lx * Math.sin(a) + lz * Math.cos(a) });
     bumps.forEach(([lx, lz, br]) => { const p = at(lx, lz); block(p.x, p.z, br); });
-    keepClear.push({ x, z, r: size }); landmarks.push({ x, z, name });
+    keepClear.push({ x, z, r: size }); if (name) landmarks.push({ x, z, name });
     return { at, mesh: m };
   }
 
@@ -239,17 +243,60 @@ const World = window.THREE && (() => {
     if (solidTree) { block(x, z, .45 * s); m.block = solids[solids.length - 1]; m.block.tall = true; }
   }
   for (let i = 0; i < 1800 && trees.length < 210; i++) {
-    const x = range(-HALF, HALF), z = range(-HALF, HALF);
+    const x = range(-INNER, INNER), z = range(-INNER, INNER);
     if (keepClear.some(k => Math.hypot(x - k.x, z - k.z) < k.r + 1) || zones.some(q => segDist(x, z, q.cam.x, q.cam.z, q.x, q.z) < 2.9)) continue;
     if (Math.hypot(x - door.x, z - door.z) < 4 || trees.some(t => Math.hypot(t.position.x - x, t.position.z - z) < 2.6)) continue;
     tree(x, z, true);
   }
-  for (let i = 0; i < 150; i++) {                      // the dark wall of trees at the edge
-    const t = i / 150 * 4, s = t | 0, u = (t - s) * 2 - 1, e = HALF + range(1, 6), w = u * (HALF + 5);
+  // Saved games remember trees and search spots by their number, so anything new has to come after the old ones.
+  for (let i = 0; i < 300; i++) {                      // the dark wall of trees at the edge
+    const t = i / 300 * 4, s = t | 0, u = (t - s) * 2 - 1, e = HALF + range(1, 6), w = u * (HALF + 5);
     tree(...[[w, -e], [e, w], [-w, e], [-e, -w]][s], false);
   }
+
+  // ---------- the outer forest: a tower, a bus and a pond ----------
+  lootable(landmarkAt(-54, -48, .7, 'Tower', 4, [
+    ...[[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]].map(([x, z]) => part(box(.24, 6, .24), '#5a4230', x, 3, z)), part(box(3.4, .2, 3.4), '#6b4e36', 0, 5, 0), part(box(3.4, .9, .12), '#6b4e36', 0, 5.6, 1.65), part(box(3.4, .9, .12), '#6b4e36', 0, 5.6, -1.65), part(box(.12, .9, 3.4), '#6b4e36', 1.65, 5.6, 0), part(box(.12, .9, 3.4), '#6b4e36', -1.65, 5.6, 0),
+    part(cone(2.8, 1.3, 4), '#2d353c', 0, 7.4, 0, 0, Math.PI / 4), part(box(.12, 3.7, .12), '#4a3626', -1.3, 2.4, 0, .75), part(box(1, .7, .7), '#7d5d3b', 0, .35, 0),
+  ], [[-1.3, -1.3, .3], [1.3, -1.3, .3], [-1.3, 1.3, .3], [1.3, 1.3, .3], [0, 0, .6]]), 'the box under the tower', 2.4);
+  lootable(landmarkAt(-18, 57, 1.9, 'Bus', 5.5, [
+    part(box(2.3, 2, 7.4), '#a8812f', 0, 1.5, 0), part(box(2.34, .75, 6.6), '#161d21', 0, 1.95, -.1), part(box(2, .8, 7.44), '#161d21', 0, 1.95, 0), part(box(2.34, .14, 7.44), '#4b3a1a', 0, 1.2, 0), part(box(2.1, .2, 7), '#8c6c28', 0, 2.55, 0),
+    ...[[-1.05, 2.3], [1.05, 2.3], [-1.05, -2.3], [1.05, -2.3]].map(([x, z]) => part(cyl(.5, .5, .3, 8), '#17191a', x, .5, z, 0, 0, Math.PI / 2)),
+  ], [[0, 2.6, 1.4], [0, 1, 1.4], [0, -1, 1.4], [0, -2.6, 1.4]]), 'the bus', 3.1, 'food');
+  const pond = landmarkAt(46, 50, .4, 'Pond', 8, [
+    part(cyl(5.2, 5.2, .06, 14), '#2f5c78', 0, .03, 0), ...Array.from({ length: 16 }, (_, i) => part(box(.8, .4, .6), '#6a7276', Math.sin(i * .3927) * 5.3, .1, Math.cos(i * .3927) * 5.3, 0, i)),
+    part(box(1.2, .35, 2.8), '#6d4c2c', 6.9, .25, 0, 0, .3), part(box(.95, .1, 2.4), '#3a281a', 6.9, .42, 0, 0, .3), part(box(1.2, .1, .3), '#8a6a3a', 6.9, .5, 0, 0, .3),
+  ], [[0, 0, 5.1], [6.9, .6, .6], [6.9, -.6, .6]]);
+  lootable(pond, 'the rowboat', 2.3, false, 6.9, 0);
+
+  // ---------- the village ----------
+  const village = { x: 54, z: 0, r: 13 }, houses = [], lamps = new T.Group(); scene.add(lamps);
+  keepClear.push({ x: village.x, z: village.z, r: 17 }); landmarks.push({ x: village.x, z: village.z, name: 'Village' });
+  const square = [part(new T.CircleGeometry(7.4, 18), '#6e5a42', 0, .03, 0, -Math.PI / 2)];
+  for (let i = 0; i < 6; i++) { const a = i * 1.0472 + .5; square.push(part(new T.PlaneGeometry(1.8, 3), '#6e5a42', Math.sin(a) * 8, .035, Math.cos(a) * 8, -Math.PI / 2, 0, a)); }
+  const plaza = build(square); plaza.position.set(village.x, 0, village.z); scene.add(plaza);
+  const villageWell = well.mesh.clone(); villageWell.position.set(village.x, 0, village.z); villageWell.rotation.set(0, .3, 0); scene.add(villageWell); block(village.x, village.z, 1.2);
+  const lampPane = ps1(new T.MeshBasicMaterial({ color: '#ffb45e' }));
+  for (let i = 0; i < 6; i++) {
+    const t = i * 1.0472 + .5, a = t + Math.PI, wood = ['#5d4534', '#6a4a34', '#54483c'][i % 3], roof = ['#5a2f28', '#39424a', '#4a4030'][i % 3];
+    const from = solids.length, h = landmarkAt(village.x + Math.sin(t) * 12, village.z + Math.cos(t) * 12, a, '', 4, [
+      part(box(5, 2.8, 3.8), wood, 0, 1.4, 0), ...[-2.5, 2.5].flatMap(x => [1.9, -1.9].map(z => part(box(.28, 2.9, .28), '#3a2a1f', x, 1.45, z))), part(box(5.1, .22, 3.9), '#3a2a1f', 0, 2.7, 0),
+      part(box(6, .18, 3), roof, 0, 3.6, 1.08, .695), part(box(6, .18, 3), roof, 0, 3.6, -1.08, -.695), part(box(6.1, .2, .34), '#262d33', 0, 4.52, 0), part(gable(), wood, 0, 2.88, 0, 0, Math.PI / 2),
+      part(box(.6, 1.8, .6), '#5b5b5b', -1.6, 4.4, -.7), part(box(1.15, 2.1, .14), '#2f2019', 0, 1.05, 1.93), part(box(.1, .1, .1), '#d8b46a', .4, 1.05, 2.02), part(box(1.6, .12, .9), '#6d7270', 0, .06, 2.4),
+    ], [[-1.6, .5, 1.45], [0, .5, 1.45], [1.6, .5, 1.45], [-1.6, -.7, 1.45], [0, -.7, 1.45], [1.6, -.7, 1.45]]);
+    solids.slice(from).forEach(s => { s.tall = true; });
+    for (const x of [-1.6, 1.6]) { const p = h.at(x, 1.93), m = new T.Mesh(box(.8, .75, .12), lampPane); m.position.set(p.x, 1.6, p.z); m.rotation.y = a; lamps.add(m); const f = new T.Mesh(box(.84, .79, .1), solid); f.geometry.setAttribute('color', new T.Float32BufferAttribute(new Array(72).fill(.12), 3)); f.position.copy(m.position); f.rotation.y = a; scene.add(f); }
+    houses.push({ ...h.at(0, 3.1), a });
+  }
+
+  // ---------- trees of the outer forest ----------
+  for (let i = 0, n = 0; i < 6000 && n < 440; i++) {
+    const x = range(-HALF, HALF), z = range(-HALF, HALF); if (Math.max(Math.abs(x), Math.abs(z)) < INNER + 2.5) continue;
+    if (keepClear.some(k => Math.hypot(x - k.x, z - k.z) < k.r + 1) || trees.some(t => Math.hypot(t.position.x - x, t.position.z - z) < 3.4)) continue;
+    tree(x, z, true); n++;
+  }
   const blades = [];
-  for (let i = 0; i < 420; i++) { const x = range(-HALF, HALF), z = range(-HALF, HALF); tufts.push({ x, z }); blades.push(part(cone(range(.1, .3), range(.25, .7), 3), rnd() < .5 ? '#46573d' : '#54563c', x, .15, z, 0, rnd() * 6)); }
+  for (let i = 0; i < 1100; i++) { const w = i < 420 ? INNER : HALF, x = range(-w, w), z = range(-w, w); if (Math.hypot(x - village.x, z - village.z) < 9 || Math.hypot(x - 46, z - 50) < 6) continue; tufts.push({ x, z }); blades.push(part(cone(range(.1, .3), range(.25, .7), 3), rnd() < .5 ? '#46573d' : '#54563c', x, .15, z, 0, rnd() * 6)); }
   tuftMesh = build(blades); tuftPos = tuftMesh.geometry.attributes.position.array.slice(); scene.add(tuftMesh);
 
   const stumpMesh = build([part(cyl(.34, .42, .5, 7), '#4a3a2d', 0, .25, 0), part(cyl(.32, .32, .03, 7), '#b08a5c', 0, .51, 0)]);
@@ -395,6 +442,18 @@ const World = window.THREE && (() => {
     m.hurt = on => { skin.material = on ? furHurt : furMat; }; scene.add(m); return m;
   }
 
+  // ---------- villagers ----------
+  function person(job) {
+    const { coat, hat } = TRADERS[job], skin = '#c99b7f', dark = '#2b2320', m = new T.Group(); m.legs = [];
+    m.add(build([
+      part(box(.56, .8, .36), coat, 0, 1.06, 0), part(box(.6, .34, .4), coat, 0, .66, 0), part(box(.58, .1, .38), dark, 0, .86, 0), part(box(.72, .24, .3), coat, 0, 1.12, .24), part(box(.22, .16, .16), skin, 0, 1.12, .42),
+      part(box(.38, .44, .36), skin, 0, 1.68, 0), part(box(.12, .22, .14), '#b98a6e', 0, 1.6, .24), part(box(.3, .05, .02), dark, 0, 1.8, .19), part(box(.06, .06, .02), '#1c5c3a', -.1, 1.72, .19), part(box(.06, .06, .02), '#1c5c3a', .1, 1.72, .19),
+      part(cyl(.36, .36, .06, 8), hat, 0, 1.91, 0), part(cyl(.2, .23, .2, 8), hat, 0, 2.02, 0),
+    ], furMat));
+    for (const x of [-.13, .13]) { const g = new T.Group(); g.position.set(x, .52, 0); g.add(build([part(box(.2, .44, .22), dark, 0, -.22, 0), part(box(.21, .1, .3), '#1a1513', 0, -.47, .03)], furMat)); m.add(g); m.legs.push(g); }
+    scene.add(m); return m;
+  }
+
   // ---------- things you can place ----------
   const FURNITURE = {
     table: build([part(box(1, .9, 1), '#7a5535', 0, .45, 0), part(box(1.06, .14, 1.06), '#b98a55', 0, .92, 0), part(box(.9, .01, .05), '#4a3220', 0, 1, -.17), part(box(.9, .01, .05), '#4a3220', 0, 1, .17), part(box(.05, .01, .9), '#4a3220', -.17, 1, 0), part(box(.05, .01, .9), '#4a3220', .17, 1, 0), part(box(.1, .4, .02), '#aab4b8', .2, .5, .52), part(box(.34, .1, .02), '#5a3d28', -.2, .6, .52)]),
@@ -468,6 +527,6 @@ const World = window.THREE && (() => {
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), post); quad.frustumCulled = false;
   const postScene = new T.Scene(); postScene.add(quad);
 
-  return { T, films, ropeProp, roadTruck, wreck: truck.mesh, girl, villagers, ghost2, scene, moon, fogDay, sunDisc, moonDisc, animal, furniture, hold, terrain, rebuildGround, marker, redX, shadow, snap, target, post, postScene, zones, solids, trees, landmarks, spots, stumpAt, AXE, stuckAxe, heldAxe, torch, door, glow, flame, drawFlame, fireLight, candleLight, candleFlame, sky, fogNight, fogDawn,
+  return { T, village, houses, lamps, person, films, ropeProp, roadTruck, wreck: truck.mesh, girl, villagers, ghost2, scene, moon, fogDay, sunDisc, moonDisc, animal, furniture, hold, terrain, rebuildGround, marker, redX, shadow, snap, target, post, postScene, zones, solids, trees, landmarks, spots, stumpAt, AXE, stuckAxe, heldAxe, torch, door, glow, flame, drawFlame, fireLight, candleLight, candleFlame, sky, fogNight, fogDawn,
     player, legL, legR, armL, armR, beam, beamCone, aura, ghost, ghostMat, faceMat, ghostLight, peek, pickup, canDrop, paintFace, segDist };
 })();

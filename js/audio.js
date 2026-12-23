@@ -92,6 +92,8 @@ const Sound = (() => {
     award() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone('square', f, f, 0.05, i === 3 ? 0.5 : 0.14), i * 90)); },
     engine: () => { tone('sawtooth', 62 + Math.random() * 8, 55, 0.09, 0.16, 0.03); hiss(180, 1, 0.12, 0.14, 'lowpass', 0.03); },
     skid: () => hiss(2600, 6, 0.5, 1.3, 'bandpass', 0.05),
+    greet: () => { const f = 130 + Math.random() * 60; tone('triangle', f, f * .75, 0.35, 0.28, 0.04); },
+    deal: () => { tone('square', 660, 660, 0.12, 0.08); tone('triangle', 990, 990, 0.25, 0.22, 0.02); },
     twig: () => hiss(1300, 2, 0.4, 0.05),
     dawn() { [262, 330, 392, 523].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.13, 2.4, 0.3), i * 260)); },
   };

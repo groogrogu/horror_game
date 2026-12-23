@@ -14,6 +14,8 @@ const ITEMS = {
   pick2:   { name: 'Stone pickaxe', max: 1, hurt: 2, dirt: 1, rock: 2 },
   sword:   { name: 'Sword', max: 1, hurt: 3, ghost: .26 },
   sword2:  { name: 'Stone sword', max: 1, hurt: 6, ghost: .51 },
+  sword3:  { name: 'Iron sword', max: 1, hurt: 9, ghost: 1.01 },
+  emerald: { name: 'Emerald', max: 64 },
   table:   { name: 'Crafting table', max: 64, place: true },
   chest:   { name: 'Chest', max: 64, place: true },
   bed:     { name: 'Bed', max: 1, place: true },
@@ -49,7 +51,8 @@ const RECIPES = [
   const art = {
     dirt: [['#6b4d33', 1, 1, 14, 14], ['#7f5e40', 3, 3, 3, 2], ['#7f5e40', 9, 6, 3, 2], ['#54391f', 5, 9, 3, 2], ['#54391f', 11, 11, 2, 2], ['#7f5e40', 2, 12, 3, 1], ['#54391f', 11, 2, 2, 2]],
     stone: [['#85898b', 1, 1, 14, 14], ['#a0a5a7', 2, 2, 5, 2], ['#a0a5a7', 9, 8, 4, 2], ['#64696c', 8, 4, 5, 1], ['#64696c', 3, 8, 4, 1], ['#64696c', 6, 12, 6, 1], ['#64696c', 1, 14, 14, 1]],
-    axe2: axeArt('#85898b', '#b4babc', '#5f6467'), pick: pickArt('#a97b4a', '#c99a64'), pick2: pickArt('#85898b', '#b4babc'), sword: swordArt('#a97b4a', '#d0a36d'), sword2: swordArt('#85898b', '#c3c9cb'),
+    axe2: axeArt('#85898b', '#b4babc', '#5f6467'), pick: pickArt('#a97b4a', '#c99a64'), pick2: pickArt('#85898b', '#b4babc'), sword: swordArt('#a97b4a', '#d0a36d'), sword2: swordArt('#85898b', '#c3c9cb'), sword3: swordArt('#dfe7ea', '#ffffff'),
+    emerald: [['#1f7a45', 5, 2, 6, 12], ['#1f7a45', 3, 4, 10, 8], ['#38b86c', 5, 4, 6, 8], ['#8df0b4', 5, 4, 3, 3], ['#8df0b4', 9, 9, 1, 2], ['#155c33', 5, 13, 6, 1]],
     wood: [['#5e432e', 2, 3, 12, 10], ['#6f5138', 2, 5, 12, 2], ['#4a3424', 2, 9, 12, 1], ['#c49a66', 11, 3, 4, 10], ['#8a6540', 12, 5, 2, 6], ['#c49a66', 12, 7, 1, 2]],
     plank: [['#b98a55', 1, 2, 14, 12], ['#8a6238', 1, 5, 14, 1], ['#8a6238', 1, 9, 14, 1], ['#8a6238', 1, 13, 14, 1], ['#8a6238', 6, 2, 1, 3], ['#8a6238', 11, 6, 1, 3], ['#8a6238', 4, 10, 1, 3]],
     stick: Array.from({ length: 11 }, (_, i) => [i % 3 ? '#8a6238' : '#6b4a2a', 2 + i, 12 - i, 2, 2]),

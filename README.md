@@ -52,6 +52,23 @@ On a phone you get touch buttons instead.
 - **Bed:** place it and right click it at night to sleep until morning. Sleeping outside is risky.
 - **Chest:** place it and right click it to store your things.
 
+## The village
+
+East of the campfire is a small village. Press M to find it on the map. By day six villagers walk around the square, and at night they go home and shut their doors.
+
+Walk up to a villager and right click to trade. Emeralds are the money: sell things to earn them, then spend them. Each trade works 4 times a day.
+
+| Villager | Buys | Sells |
+|---|---|---|
+| Farmer | Raw meat | Canned food, cooked meat |
+| Woodcutter | Wood | Planks, stone axe |
+| Miner | Stone | Stone, stone pickaxe |
+| Shepherd | Wool | Wool, bed |
+| Blacksmith | Batteries | Stone sword, iron sword |
+| Peddler | Dirt | Batteries, rope |
+
+The iron sword can only be bought. One hit drives the ghost away.
+
 ## Crafting
 
 Press E to make planks, sticks and a crafting table. For everything else, place the crafting table and right click it. Click a recipe to fill it in.
